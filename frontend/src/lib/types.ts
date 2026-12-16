@@ -336,6 +336,43 @@ export interface AppProfile {
   actions?: { premium?: boolean; block?: boolean; delete?: boolean; message?: boolean }
 }
 
+export type AppCampaignTarget = 'all' | 'premium' | 'free' | 'never_pro' | 'trial' | 'expiring' | 'inactive' | 'user'
+export type CampaignTranslations = Record<string, { title: string; body: string }>
+
+/** A notification campaign in the app's own history (through its admin connector). */
+export interface AppCampaign {
+  id: number
+  title: string
+  body: string
+  target: AppCampaignTarget | string
+  target_email: string
+  /** 'manual' is a campaign an admin wrote; others are the app's automatic messages. */
+  kind: string
+  translations: CampaignTranslations
+  recipients: number
+  /** null while the send is still running. */
+  delivered: number | null
+  sent_by: string | null
+  sent_at: string
+}
+
+export interface AppCampaigns {
+  supported: boolean
+  error?: string
+  items?: AppCampaign[]
+  targets?: Partial<Record<AppCampaignTarget, number>>
+  automatic?: { kind: string; title: AppLabel; description: AppLabel }[]
+  languages?: string[]
+}
+
+export interface AppCampaignInput {
+  title: string
+  body: string
+  target: AppCampaignTarget
+  target_email: string
+  translations: CampaignTranslations
+}
+
 export interface AppActionsSetup {
   url: string
   configured: boolean
@@ -510,7 +547,7 @@ export interface LogsData {
   has_more: boolean
 }
 
-export type PushTarget = 'all' | 'premium' | 'free' | 'inactive' | 'user'
+export type PushTarget = 'all' | 'premium' | 'free' | 'trial' | 'expiring' | 'never_pro' | 'inactive' | 'user'
 
 export interface PushCampaign {
   id: number

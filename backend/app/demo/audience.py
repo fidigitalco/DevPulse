@@ -130,6 +130,7 @@ def _seed_app(db: Session, ws: Workspace, app: Application, now: datetime) -> No
             source=source,
             campaign=rng.choice(CAMPAIGNS[source]) if source in CAMPAIGNS and rng.random() < 0.7 else "",
             premium=premium or trial,
+            ever_premium=bool(premium or trial),
             premium_source="trial"
             if trial
             else (rng.choices(["store", "grant"], [9, 1])[0] if premium else ""),

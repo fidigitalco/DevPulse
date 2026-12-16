@@ -52,10 +52,11 @@ TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 class ActionError(Exception):
     """The connector call failed. ``message`` is shown to the admin."""
 
-    def __init__(self, message: str, status: int = 502):
+    def __init__(self, message: str, status: int = 502, code: str = ""):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.code = code  # the app's machine-readable reason, e.g. "no_audience"
 
 
 def configured(app: Application) -> bool:
@@ -119,8 +120,30 @@ def call(app: Application, method: str, path: str, payload: dict | None = None) 
             raise ActionError("The app refused the signature. Check that both sides use the same secret.")
         if resp.status_code == 404 and path.startswith("/users/"):
             raise ActionError("The app has no such account any more.", 404)
-        raise ActionError(detail or f"The app answered HTTP {resp.status_code}.")
+        if resp.status_code == 404 and path.startswith("/campaigns"):
+            raise ActionError("The app's admin connector has no campaigns.", 404, "unsupported")
+        raise ActionError(
+            detail or f"The app answered HTTP {resp.status_code}.", 502, str(data.get("code") or "")
+        )
     return data
+
+
+# ----------------------------------------------------------------------- campaigns
+def campaigns(app: Application) -> dict:
+    """History, audience sizes per segment, the app's automatic messages and languages."""
+    return call(app, "GET", "/campaigns")
+
+
+def send_campaign(app: Application, payload: dict) -> dict:
+    return call(app, "POST", "/campaigns", payload)
+
+
+def translate(app: Application, title: str, body: str) -> dict:
+    return call(app, "POST", "/campaigns/translate", {"title": title, "body": body})
+
+
+def delete_campaign(app: Application, campaign_id: int) -> dict:
+    return call(app, "DELETE", f"/campaigns/{campaign_id}")
 
 
 def ping(app: Application) -> dict:
@@ -155,6 +178,7 @@ def perform(db: Session, app: Application, user: AppUser, action: str, params: d
             raise ActionError(f"Days must be between 1 and {MAX_GRANT_DAYS}, or empty for no end date.", 422)
         answer = call(app, "POST", f"/users/{uid}/premium", {"premium": True, "days": days})
         user.premium = True
+        user.ever_premium = True
         user.premium_source = "grant"
         if "premium_until" in answer:
             user.premium_until = _until(answer.get("premium_until"))

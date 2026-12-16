@@ -32,6 +32,17 @@ def target_clause(target: str, user_id: int | None, now: datetime):
         "all": true(),
         "premium": premium,
         "free": ~premium,
+        # On a free trial now.
+        "trial": and_(premium, AppUser.premium_source == "trial"),
+        # A store subscription that ends within a week.
+        "expiring": and_(
+            premium,
+            AppUser.premium_source == "store",
+            AppUser.premium_until.is_not(None),
+            AppUser.premium_until <= now + timedelta(days=7),
+        ),
+        # Not Pro and, as far as DevPulse has heard, never was (no trial, grant or subscription).
+        "never_pro": and_(~premium, AppUser.ever_premium.is_(False)),
         "inactive": AppUser.last_seen_at < now - timedelta(days=INACTIVE_DAYS),
         "user": AppUser.id == user_id,
     }[target]

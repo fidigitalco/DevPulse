@@ -3,21 +3,11 @@ import type { ReactNode } from 'react'
 import { PlatformIcon } from '@/components/audience/labels'
 import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/States'
+import { useAppLabel } from '@/hooks/useAppLabel'
 import { useT } from '@/i18n/I18nProvider'
 import { countryName, flag, platformLabel } from '@/lib/audience'
 import { formatBytes, formatNumber } from '@/lib/format'
-import type { AppLabel, AppProfileResponse } from '@/lib/types'
-
-/** A label the app sent: plain text, or one text per language (UI language, else English). */
-function useAppLabel() {
-  const { lang } = useT()
-  const base = lang.code.split('-')[0]
-  return (label: AppLabel | undefined) => {
-    if (!label) return ''
-    if (typeof label === 'string') return label
-    return label[lang.code] ?? label[base] ?? label.en ?? Object.values(label)[0] ?? ''
-  }
-}
+import type { AppProfileResponse } from '@/lib/types'
 
 /**
  * The account as the app's own admin panel sees it, read live from the app's admin connector:

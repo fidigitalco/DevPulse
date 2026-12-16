@@ -27,6 +27,8 @@ def app_backend(monkeypatch):
         calls: list[tuple[str, str, dict]] = []
         users: dict[str, dict] = {}
         fail: tuple[int, dict] | None = None
+        campaigns: list[dict] = []
+        no_campaigns = False
 
     def handler(req: httpx.Request):
         path = req.url.path.removeprefix("/api/devpulse/admin")
@@ -42,6 +44,26 @@ def app_backend(monkeypatch):
         Box.calls.append((req.method, path, body))
         if Box.fail:
             return httpx.Response(Box.fail[0], json=Box.fail[1])
+        if path.startswith("/campaigns") and Box.no_campaigns:
+            return httpx.Response(404, json={"error": "not found"})
+        if path == "/campaigns" and req.method == "GET":
+            return httpx.Response(200, json={"items": Box.campaigns, "targets": {"all": 3, "never_pro": 1},
+                                             "automatic": [{"kind": "birthday", "title": {"en": "Birthday"},
+                                                            "description": "At 09:00"}], "languages": ["az", "en"]})  # fmt: skip
+        if path == "/campaigns" and req.method == "POST":
+            if body["target"] == "user" and body["target_email"] == "nobody@x.com":
+                return httpx.Response(
+                    400, json={"error": "Nobody matches this audience", "code": "no_audience"}
+                )
+            item = {"id": len(Box.campaigns) + 1, **body, "kind": "manual", "recipients": 3, "delivered": None,
+                    "sent_by": "boss", "sent_at": "16/12/2026 12:00"}  # fmt: skip
+            Box.campaigns.insert(0, item)
+            return httpx.Response(201, json=item)
+        if path == "/campaigns/translate":
+            return httpx.Response(200, json={"translations": {"en": {"title": "Hi", "body": "News"}}})
+        if path.startswith("/campaigns/") and req.method == "DELETE":
+            Box.campaigns = [c for c in Box.campaigns if c["id"] != int(path.rsplit("/", 1)[1])]
+            return httpx.Response(200, json={"ok": True})
         if path == "/ping":
             return httpx.Response(200, json={"ok": True, "app": "Save & Do", "actions": ["premium", "block"]})
         m = re.match(r"^/users/([^/]+)(?:/(\w+))?$", path)
@@ -68,7 +90,7 @@ def app_backend(monkeypatch):
         return httpx.Response(404)
 
     monkeypatch.setattr("app.services.app_actions.make_http_client", lambda: mock_client(handler))
-    Box.calls, Box.users, Box.fail = [], {}, None
+    Box.calls, Box.users, Box.fail, Box.campaigns, Box.no_campaigns = [], {}, None, [], False
     return Box
 
 
@@ -193,3 +215,69 @@ def test_app_reports_blocked_and_who_deleted(pro, anon):  # noqa: F811
     assert [u["external_id"] for u in users] == ["b"]
     deleted = pro.get("/api/audience/deleted", params={"app_id": app_id}).json()
     assert deleted["items"][0]["deleted_by"] == "Fuad" and deleted["items"][0]["via"] == "admin"
+
+
+def test_campaigns_go_through_the_app(pro, anon, app_backend):  # noqa: F811
+    app_id, _uid = _setup(pro, anon, app_backend, "Campaigns")
+    d = pro.get(f"/api/push/app/{app_id}").json()
+    assert d["supported"] and d["targets"]["never_pro"] == 1 and d["automatic"][0]["kind"] == "birthday"
+    t = pro.post(f"/api/push/app/{app_id}/translate", json={"title": "Salam", "body": "Xəbər"}).json()
+    assert t["translations"]["en"]["title"] == "Hi"
+    sent = pro.post(
+        f"/api/push/app/{app_id}/campaigns",
+        json={"title": "Hi", "body": "News", "target": "never_pro", "translations": t["translations"]},
+    )
+    assert sent.status_code == 201 and sent.json()["recipients"] == 3
+    assert app_backend.calls[-1][2]["target"] == "never_pro"
+    nobody = pro.post(
+        f"/api/push/app/{app_id}/campaigns",
+        json={"title": "Hi", "body": "x", "target": "user", "target_email": "nobody@x.com"},
+    )
+    assert nobody.status_code == 502 and nobody.json()["detail"]["code"] == "no_audience"
+    assert (
+        pro.post(
+            f"/api/push/app/{app_id}/campaigns", json={"title": "x", "body": "y", "target": "?"}
+        ).status_code
+        == 422
+    )
+    assert len(pro.get(f"/api/push/app/{app_id}").json()["items"]) == 1
+    assert pro.delete(f"/api/push/app/{app_id}/campaigns/1").status_code == 204
+    assert pro.get(f"/api/push/app/{app_id}").json()["items"] == []
+    # A connector without campaigns, or none at all: DevPulse sends through Firebase itself.
+    app_backend.no_campaigns = True
+    assert pro.get(f"/api/push/app/{app_id}").json() == {"supported": False}
+    other, _ = _new_app(pro, "No connector")
+    assert pro.get(f"/api/push/app/{other}").json() == {"supported": False}
+
+
+def test_native_audiences_trial_expiring_never_pro(pro, anon):  # noqa: F811
+    app_id, key = _new_app(pro, "Audiences")
+    h = {"X-DevPulse-Key": key}
+    soon = "2099-01-01T00:00:00Z"
+    for uid, premium in (
+        ("t", {"active": True, "source": "trial", "until": soon}),
+        ("ex", {"active": False}),
+        ("never", None),
+    ):
+        anon.post(
+            "/api/ingest/v1/identify",
+            headers=h,
+            json={"user_id": uid, **({"premium": premium} if premium else {})},
+        )
+    # "ex" was Pro once: it is free now but not "never Pro".
+    anon.post(
+        "/api/ingest/v1/identify",
+        headers=h,
+        json={"user_id": "ex2", "premium": {"active": True, "source": "store"}},
+    )
+    anon.post("/api/ingest/v1/identify", headers=h, json={"user_id": "ex2", "premium": {"active": False}})
+
+    def users(target):
+        return pro.get("/api/push/audience", params={"application_id": app_id, "target": target}).json()[
+            "users"
+        ]
+
+    assert users("trial") == 1
+    assert users("never_pro") == 2  # "ex" (never reported Pro) and "never"
+    assert users("free") == 3
+    assert users("expiring") == 0

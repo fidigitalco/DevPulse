@@ -343,6 +343,8 @@ class AppUser(Base):
     premium: Mapped[bool] = mapped_column(Boolean, default=False)
     premium_source: Mapped[str] = mapped_column(String(16), default="")  # store | grant | trial
     premium_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Has been Pro at some point (trial, grant or subscription), for the "never Pro" audience.
+    ever_premium: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Blocked in the app (cannot sign in). Reported by the app, or set by an app action.
     blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     properties: Mapped[dict] = mapped_column(JSON, default=dict)

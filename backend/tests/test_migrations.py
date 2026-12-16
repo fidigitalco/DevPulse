@@ -9,7 +9,7 @@ import app.models  # noqa: F401
 from app.db import Base
 from app.migrate import alembic_config, upgrade_database
 
-HEAD = "0008_app_actions"
+HEAD = "0009_ever_premium"
 
 
 def _engine(tmp_path, name="test.db"):

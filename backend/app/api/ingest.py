@@ -198,6 +198,8 @@ def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUse
     if body.premium is not None:
         user.premium = body.premium.active
         user.premium_source = body.premium.source if body.premium.active else ""
+        if body.premium.active:
+            user.ever_premium = True
         # An end date is in the future by nature: converted, never clamped to now.
         user.premium_until = as_local_naive(body.premium.until) if body.premium.until else None
     if body.blocked is not None:

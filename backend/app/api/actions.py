@@ -132,3 +132,91 @@ def act_on_user(db: DB, owner: OwnerMembership, user: CurrentUser, user_id: int,
         raise HTTPException(e.status, e.message) from e
     db.commit()
     return {"ok": True, "deleted": target.deleted_at is not None}
+
+
+# ------------------------------------------------------------- campaigns through the app
+TARGETS = ("all", "premium", "free", "never_pro", "trial", "expiring", "inactive", "user")
+
+
+def _push_app(db, ws, app_id: int) -> Application:
+    if "push" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The push module is part of the Pro plan.")
+    app = db.get(Application, app_id)
+    if app is None or app.workspace_id != ws.id:
+        raise HTTPException(404, "Application not found")
+    return app
+
+
+def _fail(e: ActionError):
+    detail = {"message": e.message, "code": e.code} if e.code else e.message
+    raise HTTPException(e.status, detail) from e
+
+
+@router.get("/push/app/{app_id}")
+def app_campaigns(db: DB, ws: WS, app_id: int):
+    """The app's own notification campaigns, when its admin connector offers them."""
+    app = _push_app(db, ws, app_id)
+    if not app_actions.configured(app):
+        return {"supported": False}
+    try:
+        data = app_actions.campaigns(app)
+    except ActionError as e:
+        if e.code == "unsupported":
+            return {"supported": False}
+        return {
+            "supported": True,
+            "error": e.message,
+            "items": [],
+            "targets": {},
+            "automatic": [],
+            "languages": [],
+        }
+    return {
+        "supported": True,
+        "items": data.get("items") or [],
+        "targets": data.get("targets") or {},
+        "automatic": data.get("automatic") or [],
+        "languages": data.get("languages") or [],
+    }
+
+
+class AppCampaignIn(BaseModel):
+    title: Annotated[str, Field(min_length=1, max_length=100)]
+    body: Annotated[str, Field(min_length=1, max_length=500)]
+    target: str = "all"
+    target_email: Annotated[str, Field(max_length=500)] = ""
+    translations: dict[str, dict[str, str]] = {}
+
+
+@router.post("/push/app/{app_id}/campaigns", status_code=201)
+def send_app_campaign(db: DB, ws: WS, app_id: int, body: AppCampaignIn):
+    app = _push_app(db, ws, app_id)
+    if body.target not in TARGETS:
+        raise HTTPException(422, "Unknown audience.")
+    try:
+        return app_actions.send_campaign(app, body.model_dump())
+    except ActionError as e:
+        _fail(e)
+
+
+class TranslateIn(BaseModel):
+    title: Annotated[str, Field(min_length=1, max_length=100)]
+    body: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+@router.post("/push/app/{app_id}/translate")
+def translate_app_campaign(db: DB, ws: WS, app_id: int, body: TranslateIn):
+    app = _push_app(db, ws, app_id)
+    try:
+        return app_actions.translate(app, body.title, body.body)
+    except ActionError as e:
+        _fail(e)
+
+
+@router.delete("/push/app/{app_id}/campaigns/{campaign_id}", status_code=204)
+def delete_app_campaign(db: DB, ws: WS, app_id: int, campaign_id: int):
+    app = _push_app(db, ws, app_id)
+    try:
+        app_actions.delete_campaign(app, campaign_id)
+    except ActionError as e:
+        _fail(e)

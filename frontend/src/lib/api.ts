@@ -7,6 +7,9 @@ import type {
   AppUserProfile,
   AppActionsSetup,
   AppProfileResponse,
+  AppCampaign,
+  AppCampaignInput,
+  AppCampaigns,
   UserActionName,
   AudienceStats,
   CrashDetail,
@@ -41,16 +44,25 @@ const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** A machine-readable reason some endpoints add ({"detail": {"message", "code"}}). */
+  readonly code: string
+  constructor(status: number, message: string, code = '') {
     super(message)
     this.status = status
+    this.code = code
   }
+}
+
+function codeFrom(body: unknown): string {
+  const detail = body && typeof body === 'object' ? (body as { detail?: unknown }).detail : undefined
+  return detail && typeof detail === 'object' && !Array.isArray(detail) ? String((detail as { code?: unknown }).code ?? '') : ''
 }
 
 function messageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === 'object' && 'detail' in body) {
     const detail = (body as { detail: unknown }).detail
     if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && 'message' in detail) return String((detail as { message: unknown }).message)
     if (Array.isArray(detail) && detail.length) {
       return detail
         .map((d: { loc?: (string | number)[]; msg?: string }) => {
@@ -87,7 +99,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 401 && !path.startsWith('/api/auth/login')) {
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
   }
-  if (!res.ok) throw new ApiError(res.status, messageFrom(body, `Request failed (${res.status})`))
+  if (!res.ok) throw new ApiError(res.status, messageFrom(body, `Request failed (${res.status})`), codeFrom(body))
   return body as T
 }
 
@@ -184,6 +196,15 @@ export const api = {
   appActions: (appId: number) => request<AppActionsSetup>(`/api/applications/${appId}/actions`),
   setAppActions: (appId: number, url: string, secret?: string) =>
     request<AppActionsSetup>(`/api/applications/${appId}/actions`, { method: 'PUT', ...json(secret ? { url, secret } : { url }) }),
+  appCampaigns: (appId: number) => request<AppCampaigns>(`/api/push/app/${appId}`),
+  sendAppCampaign: (appId: number, body: AppCampaignInput) =>
+    request<AppCampaign>(`/api/push/app/${appId}/campaigns`, { method: 'POST', ...json(body) }),
+  translateAppCampaign: (appId: number, title: string, body: string) =>
+    request<{ translations: Record<string, { title: string; body: string }> }>(`/api/push/app/${appId}/translate`, {
+      method: 'POST',
+      ...json({ title, body }),
+    }),
+  deleteAppCampaign: (appId: number, id: number) => request<void>(`/api/push/app/${appId}/campaigns/${id}`, { method: 'DELETE' }),
   appProfile: (userId: number) => request<AppProfileResponse>(`/api/audience/users/${userId}/app-profile`),
   rotateAppActions: (appId: number) => request<AppActionsSetup>(`/api/applications/${appId}/actions/rotate`, { method: 'POST' }),
   removeAppActions: (appId: number) => request<void>(`/api/applications/${appId}/actions`, { method: 'DELETE' }),
