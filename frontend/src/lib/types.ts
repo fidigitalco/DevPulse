@@ -136,6 +136,8 @@ export interface AppLink {
   external_name: string
   application_id: number
   application_name: string
+  revenue_30d_minor: number
+  active_subscriptions: number
 }
 
 export interface Integration {
@@ -155,6 +157,7 @@ export interface Integration {
   app_links: AppLink[]
   next_sync_at: string | null
   oauth_available: boolean
+  currency: string
 }
 
 export interface PeriodInfo {

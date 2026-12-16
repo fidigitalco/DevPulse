@@ -16,7 +16,7 @@ import { useWorkspace } from '@/context/WorkspaceContext'
 import { useApi } from '@/hooks/useApi'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
-import { formatDateTime, formatNumber, timeAgo } from '@/lib/format'
+import { formatDateTime, formatMoney, formatNumber, timeAgo } from '@/lib/format'
 import type { Application, Integration } from '@/lib/types'
 
 // Neutral monograms: DevPulse does not use third-party trademarks or logos.
@@ -150,6 +150,15 @@ function IntegrationCard({
     }
   }
 
+  // Provider apps grouped by the application they feed, biggest earner first.
+  const groups = Object.values(
+    i.app_links.reduce<Record<number, { id: number; name: string; revenue: number; subs: number; links: typeof i.app_links }>>((acc, l) => {
+      const g = (acc[l.application_id] ??= { id: l.application_id, name: l.application_name, revenue: l.revenue_30d_minor, subs: l.active_subscriptions, links: [] })
+      g.links.push(l)
+      return acc
+    }, {}),
+  ).sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name))
+
   const relink = async (linkId: number, appId: number) => {
     try {
       await api.relink(i.provider, linkId, appId)
@@ -240,31 +249,51 @@ function IntegrationCard({
 
       {live && i.app_links.length > 0 && (
         <div className="border-t border-border px-4 py-3 text-xs">
-          <h3 className="font-medium text-fg">{t('int.apps')}</h3>
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="font-medium text-fg">
+              {t('int.apps')} <span className="font-normal text-subtle">({groups.length})</span>
+            </h3>
+            <span className="text-subtle">{t('col.revenue30')}</span>
+          </div>
           <p className="mb-2 mt-0.5 text-subtle">{t('int.appsHelp')}</p>
-          <ul className="space-y-1.5">
-            {i.app_links.map((l) => (
-              <li key={l.id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 truncate" title={l.external_ref}>
-                  {l.external_name || l.external_ref}
-                </span>
-                <span className="w-40 shrink-0">
-                  <Select
-                    aria-label={t('int.linkTo', { name: l.external_name || l.external_ref })}
-                    value={l.application_id}
-                    onChange={(e) => relink(l.id, Number(e.target.value))}
-                    className="h-7 text-xs"
-                  >
-                    {!apps.some((a) => a.id === l.application_id) && (
-                      <option value={l.application_id}>{l.application_name}</option>
-                    )}
-                    {apps.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
+          <ul className="space-y-2">
+            {groups.map((g) => (
+              <li key={g.id} className="rounded-md border border-border bg-surface-2/40 p-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{g.name}</span>
+                  {g.subs > 0 && (
+                    <span className="shrink-0 text-subtle">
+                      {formatNumber(g.subs)} {t('col.activeSubs').toLowerCase()}
+                    </span>
+                  )}
+                  <span className="shrink-0 tabular-nums text-fg">{formatMoney(g.revenue, i.currency)}</span>
+                </div>
+                <ul className="mt-1.5 space-y-1">
+                  {g.links.map((l) => (
+                    <li key={l.id} className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-subtle" title={l.external_ref}>
+                        {l.external_name || l.external_ref}
+                      </span>
+                      <span className="w-40 shrink-0">
+                        <Select
+                          aria-label={t('int.linkTo', { name: l.external_name || l.external_ref })}
+                          value={l.application_id}
+                          onChange={(e) => relink(l.id, Number(e.target.value))}
+                          className="h-7 text-xs"
+                        >
+                          {!apps.some((a) => a.id === l.application_id) && (
+                            <option value={l.application_id}>{l.application_name}</option>
+                          )}
+                          {apps.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>

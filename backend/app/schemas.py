@@ -200,6 +200,9 @@ class AppLinkOut(BaseModel):
     external_name: str
     application_id: int
     application_name: str
+    # What this provider reported for the linked application in the last 30 days.
+    revenue_30d_minor: int = 0
+    active_subscriptions: int = 0
 
 
 class IntegrationOut(BaseModel):
@@ -221,6 +224,7 @@ class IntegrationOut(BaseModel):
     next_sync_at: datetime | None = None
     # AdMob: the server has a Google OAuth client, so the user can just "Sign in with Google".
     oauth_available: bool = False
+    currency: str = "USD"
 
 
 class ConnectBody(BaseModel):

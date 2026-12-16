@@ -1,7 +1,7 @@
 import contextlib
 import secrets
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
@@ -19,16 +19,33 @@ from app.integrations.admob import SCOPE as ADMOB_SCOPE
 from app.integrations.admob import first_publisher_id
 from app.integrations.google_auth import TOKEN_URL
 from app.models import Application, AppLink, Integration, Notification, Workspace, WorkspaceMember
+from app.periods import Period
+from app.repositories.metrics import Scope
 from app.schemas import AppLinkOut, AppLinkUpdate, ConnectBody, CredentialFieldOut, IntegrationOut, SyncRunOut
 from app.security import decrypt_credentials, encrypt_credentials
 from app.services import sync as live
+from app.services.analytics import load_revenue, load_subscriptions
 from app.services.demo_sync import run_demo_sync
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
 
+def _per_app(db, i: Integration, currency: str) -> tuple[dict[int, int], dict[int, int]]:
+    """Gross revenue (ad earnings for AdMob) and active subscriptions per application, last 30 days,
+    counting only this provider's records."""
+    if not i.app_links or i.status not in ("connected", "error"):
+        return {}, {}
+    p = Period(date.today() - timedelta(days=29), date.today())
+    scope = Scope(workspace_id=i.workspace_id, providers=frozenset({i.provider}), currency=currency)
+    revenue = {app_id: t.gross for app_id, t in load_revenue(db, scope, p).by_app.items()}
+    subs = load_subscriptions(db, scope, Period(p.end, p.end)).by_app
+    return revenue, {app_id: int(v.get("active", 0)) for app_id, v in subs.items()}
+
+
 def _out(db, i: Integration) -> IntegrationOut:
     a = REGISTRY[i.provider]
+    currency = db.get(Workspace, i.workspace_id).currency
+    revenue, subs = _per_app(db, i, currency)
     last = i.sync_runs[0] if i.sync_runs else None
     names = {}
     if i.app_links:
@@ -61,11 +78,14 @@ def _out(db, i: Integration) -> IntegrationOut:
                 external_name=link.external_name,
                 application_id=link.application_id,
                 application_name=names.get(link.application_id, ""),
+                revenue_30d_minor=revenue.get(link.application_id, 0),
+                active_subscriptions=subs.get(link.application_id, 0),
             )
             for link in i.app_links
         ],
         next_sync_at=next_sync,
         oauth_available=i.provider == "admob" and get_settings().google_oauth_configured,
+        currency=currency,
     )
 
 

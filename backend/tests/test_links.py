@@ -197,3 +197,35 @@ def test_admob_sign_in_with_google(client, http, monkeypatch):  # noqa: F811
     # A tampered state is refused.
     r = client.get("/api/integrations/admob/oauth/callback", params={"code": "x", "state": "nope"})
     assert r.status_code == 400
+
+
+def test_integration_card_shows_revenue_per_app(client, http):  # noqa: F811
+    from datetime import date
+
+    day = date.today().strftime("%Y%m%d")
+
+    def handler(req):
+        if req.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "at"})
+        if req.url.path == "/v1/accounts/pub-1":
+            return httpx.Response(200, json={"name": "accounts/pub-1"})
+        if req.url.path.endswith("networkReport:generate"):
+
+            def row(app, micros):
+                dims = {"DATE": {"value": day}, "APP": {"value": app, "displayLabel": app}}
+                mets = {"IMPRESSIONS": {"integerValue": "10"}, "ESTIMATED_EARNINGS": {"microsValue": micros}}
+                return {"row": {"dimensionValues": dims, "metricValues": mets}}
+
+            return httpx.Response(200, json=[{"header": {"localizationSettings": {"currencyCode": "USD"}}},
+                                             row("Alpha", "2000000"), row("Beta", "500000")])  # fmt: skip
+        return httpx.Response(404)
+
+    http.handler = staticmethod(handler)
+    creds = {"publisher_id": "pub-1", "client_id": "c", "client_secret": "s", "refresh_token": "r"}
+    client.post("/api/integrations/admob/connect", json={"credentials": creds})  # syncs in the background
+    out = next(i for i in client.get("/api/integrations").json() if i["provider"] == "admob")
+    by_name = {link["external_name"]: link for link in out["app_links"]}
+    assert set(by_name) == {"Alpha", "Beta"}
+    assert out["currency"]
+    assert by_name["Alpha"]["revenue_30d_minor"] > by_name["Beta"]["revenue_30d_minor"] > 0
+    client.post("/api/integrations/admob/disconnect")
