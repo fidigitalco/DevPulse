@@ -1,16 +1,26 @@
 import contextlib
+import secrets
+import time
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+import httpx
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.deps import DB, WS, OwnerMembership
+from app.api.deps import DB, WS, CurrentUser, OwnerMembership, token_from_request
+from app.auth.sessions import resolve_session
 from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations import REGISTRY, InvalidCredentials, ProviderError, get_adapter
-from app.models import Application, AppLink, Integration, Notification
+from app.integrations.admob import SCOPE as ADMOB_SCOPE
+from app.integrations.admob import first_publisher_id
+from app.integrations.google_auth import TOKEN_URL
+from app.models import Application, AppLink, Integration, Notification, Workspace, WorkspaceMember
 from app.schemas import AppLinkOut, AppLinkUpdate, ConnectBody, CredentialFieldOut, IntegrationOut, SyncRunOut
+from app.security import decrypt_credentials, encrypt_credentials
 from app.services import sync as live
 from app.services.demo_sync import run_demo_sync
 
@@ -55,6 +65,7 @@ def _out(db, i: Integration) -> IntegrationOut:
             for link in i.app_links
         ],
         next_sync_at=next_sync,
+        oauth_available=i.provider == "admob" and get_settings().google_oauth_configured,
     )
 
 
@@ -133,13 +144,19 @@ def connect_live(db: DB, owner: OwnerMembership, provider: str, body: ConnectBod
     except ProviderError as e:
         db.rollback()
         raise HTTPException(502, str(e)) from e
+    _connected(db, ws.id, i, tasks)
+    db.refresh(i)
+    return _out(db, i)
+
+
+def _connected(db, ws_id: int, i: Integration, tasks: BackgroundTasks) -> None:
     db.add(
         Notification(
-            workspace_id=ws.id,
+            workspace_id=ws_id,
             kind="sync",
             template="live_connected",
-            params={"provider": REGISTRY[provider].display_name},
-            title=f"{REGISTRY[provider].display_name} connected",
+            params={"provider": REGISTRY[i.provider].display_name},
+            title=f"{REGISTRY[i.provider].display_name} connected",
             body="Credentials verified and stored encrypted. The first sync is running.",
             link="/integrations",
             created_at=datetime.now(),
@@ -147,8 +164,132 @@ def connect_live(db: DB, owner: OwnerMembership, provider: str, body: ConnectBod
     )
     db.commit()
     tasks.add_task(_background_sync, i.id)
-    db.refresh(i)
-    return _out(db, i)
+
+
+# ------------------------------------------------------------- AdMob: Sign in with Google
+OAUTH_CALLBACK = "/api/integrations/admob/oauth/callback"
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+
+
+def _allowed_origin(origin: str, request: Request) -> str:
+    cfg = get_settings()
+    origin = origin.rstrip("/")
+    allowed = {o.rstrip("/") for o in cfg.cors_origin_list}
+    if cfg.public_url:
+        allowed.add(cfg.public_url.rstrip("/"))
+    allowed.add(str(request.base_url).rstrip("/"))
+    if origin not in allowed:
+        raise HTTPException(422, "This address is not allowed; set PUBLIC_URL on the server.")
+    return origin
+
+
+@router.get("/admob/oauth/start")
+def admob_oauth_start(owner: OwnerMembership, user: CurrentUser, request: Request, origin: str = ""):
+    """The Google consent URL. The browser goes there, Google comes back to the callback. Owner only."""
+    cfg = get_settings()
+    if not cfg.google_oauth_configured:
+        raise HTTPException(404, "Sign in with Google is not set up on this server.")
+    origin = _allowed_origin(origin or cfg.public_url or str(request.base_url), request)
+    state = encrypt_credentials(
+        {
+            "ws": owner.workspace.id,
+            "uid": user.id,
+            "origin": origin,
+            "exp": int(time.time()) + 600,
+            "nonce": secrets.token_urlsafe(8),
+        }
+    )
+    params = {
+        "client_id": cfg.google_oauth_client_id,
+        "redirect_uri": origin + OAUTH_CALLBACK,
+        "response_type": "code",
+        "scope": ADMOB_SCOPE,
+        "access_type": "offline",
+        "prompt": "consent",  # always return a refresh token
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    return {"url": f"{GOOGLE_AUTH_URL}?{urlencode(params)}"}
+
+
+@router.get("/admob/oauth/callback", include_in_schema=False)
+def admob_oauth_callback(
+    request: Request, db: DB, tasks: BackgroundTasks, code: str = "", state: str = "", error: str = ""
+):
+    cfg = get_settings()
+    try:
+        st = decrypt_credentials(state)
+    except Exception:
+        raise HTTPException(
+            400, "Invalid or expired sign-in request. Start again from Integrations."
+        ) from None
+    origin = st.get("origin", "")
+
+    def back(**params: str) -> RedirectResponse:
+        return RedirectResponse(f"{origin}/integrations?{urlencode({'provider': 'admob', **params})}", 303)
+
+    if st.get("exp", 0) < time.time():
+        return back(oauth_error="The sign-in took too long. Try again.")
+    if error or not code:
+        return back(
+            oauth_error="Google sign-in was cancelled." if error == "access_denied" else (error or "No code")
+        )
+    # The person finishing the sign-in must still be an owner of the workspace that started it.
+    token = token_from_request(request)[0]
+    resolved = resolve_session(db, token) if token else None
+    if resolved is None or resolved[1].id != st.get("uid"):
+        return back(oauth_error="Sign in to DevPulse first, then connect AdMob again.")
+    role = db.scalar(
+        select(WorkspaceMember.role).where(
+            WorkspaceMember.workspace_id == st["ws"], WorkspaceMember.user_id == resolved[1].id
+        )
+    )
+    if role != "owner":
+        return back(oauth_error="Only a workspace owner can connect AdMob.")
+    try:
+        with live.make_http_client() as http:
+            resp = http.post(
+                TOKEN_URL,
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "client_id": cfg.google_oauth_client_id,
+                    "client_secret": cfg.google_oauth_client_secret,
+                    "redirect_uri": origin + OAUTH_CALLBACK,
+                },
+            )
+            if resp.status_code >= 400:
+                return back(
+                    oauth_error=f"Google refused the sign-in ({resp.json().get('error', resp.status_code)})."
+                )
+            tokens = resp.json()
+            refresh = tokens.get("refresh_token")
+            if not refresh:
+                return back(oauth_error="Google did not return a refresh token. Try again.")
+            publisher = first_publisher_id(http, tokens["access_token"])
+    except ProviderError as e:
+        return back(oauth_error=str(e))
+    except httpx.HTTPError as e:
+        return back(oauth_error=f"Could not reach Google: {type(e).__name__}")
+
+    ws = db.get(Workspace, st["ws"])
+    i = _get(db, ws, "admob")
+    try:
+        live.connect(
+            db,
+            i,
+            {
+                "client_id": cfg.google_oauth_client_id,
+                "client_secret": cfg.google_oauth_client_secret,
+                "refresh_token": refresh,
+                "publisher_id": publisher,
+            },
+        )
+    except ProviderError as e:
+        db.rollback()
+        return back(oauth_error=str(e))
+    _connected(db, ws.id, i, tasks)
+    return back(oauth="connected")
 
 
 @router.post("/{provider}/disconnect", response_model=IntegrationOut)

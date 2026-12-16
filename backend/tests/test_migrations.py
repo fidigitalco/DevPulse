@@ -9,7 +9,7 @@ import app.models  # noqa: F401
 from app.db import Base
 from app.migrate import alembic_config, upgrade_database
 
-HEAD = "0005_audience"
+HEAD = "0006_tracked_links"
 
 
 def _engine(tmp_path, name="test.db"):

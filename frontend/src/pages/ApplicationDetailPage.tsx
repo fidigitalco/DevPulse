@@ -1,4 +1,4 @@
-import { ArrowLeft, Pencil, Plug, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, Plug, Trash2, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ApplicationFormModal } from '@/components/ApplicationForm'
@@ -23,12 +23,12 @@ import { useApi } from '@/hooks/useApi'
 import { useMoneyFormatters } from '@/hooks/useAnalytics'
 import { useT } from '@/i18n/I18nProvider'
 import { api, ApiError } from '@/lib/api'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatNumber } from '@/lib/format'
 import NotFoundPage from './NotFoundPage'
 
 export default function ApplicationDetailPage() {
   const id = Number(useParams().id)
-  const { query } = useFilters()
+  const { query, setAppId } = useFilters()
   const { dataVersion, invalidate } = useWorkspace()
   const toast = useToast()
   const navigate = useNavigate()
@@ -93,6 +93,34 @@ export default function ApplicationDetailPage() {
       />
 
       <div className="space-y-4">
+        {a && (
+          <Card>
+            <CardHeader
+              title={t('apps.usersTitle')}
+              description={t('apps.usersDesc')}
+              actions={
+                <Button
+                  icon={<Users className="h-3.5 w-3.5" aria-hidden />}
+                  onClick={() => {
+                    setAppId(a.id)
+                    navigate('/users')
+                  }}
+                >
+                  {t('apps.openUsers')}
+                </Button>
+              }
+            />
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 p-4 text-[13px] sm:grid-cols-3">
+              <Detail label={t('apps.usersTotal')}>
+                <span className="text-lg font-semibold tabular-nums">{formatNumber(a.users)}</span>
+              </Detail>
+              <Detail label={t('apps.usersActive30')}>
+                <span className="text-lg font-semibold tabular-nums">{formatNumber(a.active_users_30d)}</span>
+              </Detail>
+              {a.users === 0 && <p className="col-span-2 self-center text-xs text-subtle sm:col-span-1">{t('apps.usersNone')}</p>}
+            </dl>
+          </Card>
+        )}
         {stats.error && !s ? (
           <Card>
             <ErrorState error={stats.error} onRetry={stats.reload} />

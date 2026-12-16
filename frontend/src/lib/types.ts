@@ -94,6 +94,8 @@ export interface Application {
   connection_status: ConnectionStatus
   revenue_30d_minor: number
   active_subscriptions: number
+  users: number
+  active_users_30d: number
   currency: string
   created_at: string
 }
@@ -152,6 +154,7 @@ export interface Integration {
   public_credentials: Record<string, string>
   app_links: AppLink[]
   next_sync_at: string | null
+  oauth_available: boolean
 }
 
 export interface PeriodInfo {
@@ -520,4 +523,24 @@ export interface AdminWorkspace {
   live_integrations: string[]
   sdk_users: number
   last_active_at: string | null
+}
+
+export interface TrackedLinkInput {
+  application_id: number
+  name: string
+  source: string
+  campaign: string
+  ios_url: string
+  android_url: string
+  web_url: string
+}
+
+export interface TrackedLink extends TrackedLinkInput {
+  id: number
+  slug: string
+  path: string
+  application_name: string
+  clicks: number
+  users: number
+  created_at: string
 }

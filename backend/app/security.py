@@ -24,6 +24,19 @@ class CredentialDecryptError(RuntimeError):
 
 @lru_cache
 def _fernet() -> Fernet:
+    key = _secret_key()
+    try:
+        return Fernet(key.encode())
+    except ValueError as e:
+        raise RuntimeError(
+            "DEVPULSE_SECRET_KEY must be a Fernet key (32 url-safe base64-encoded bytes). "
+            "Generate one with: python -c "
+            '"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+        ) from e
+
+
+@lru_cache
+def _secret_key() -> str:
     cfg = get_settings()
     key = cfg.devpulse_secret_key.strip()
     if not key:
@@ -36,14 +49,7 @@ def _fernet() -> Fernet:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w") as f:
                 f.write(key)
-    try:
-        return Fernet(key.encode())
-    except ValueError as e:
-        raise RuntimeError(
-            "DEVPULSE_SECRET_KEY must be a Fernet key (32 url-safe base64-encoded bytes). "
-            "Generate one with: python -c "
-            '"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
-        ) from e
+    return key
 
 
 def encrypt_credentials(values: dict[str, str]) -> str:
@@ -57,3 +63,13 @@ def decrypt_credentials(token: str) -> dict[str, str]:
         raise CredentialDecryptError(
             "Stored credentials cannot be decrypted (the encryption key changed). Reconnect the integration."
         ) from e
+
+
+def keyed_hash(value: str) -> str:
+    """A stable, non-reversible fingerprint of ``value`` (an IP address), keyed with the secret key
+    so it cannot be looked up in a table of hashed addresses."""
+    import hashlib
+    import hmac
+
+    key = hashlib.sha256(b"devpulse-keyed-hash:" + _secret_key().encode()).digest()
+    return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()

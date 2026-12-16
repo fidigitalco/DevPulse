@@ -40,6 +40,26 @@ Notes:
 
 ## AdMob
 
+The AdMob website has **no "OAuth client" or API key page** — AdMob's reporting API only works
+with Google sign-in, and the OAuth client that asks for it is made in Google Cloud Console.
+
+**Easiest: Sign in with Google.** When the server has `GOOGLE_OAUTH_CLIENT_ID` and
+`GOOGLE_OAUTH_CLIENT_SECRET` set, the AdMob dialog shows **Sign in with Google**: pick the Google
+account of your AdMob account, allow read-only access, done. The publisher ID is found
+automatically. The server operator sets this up once:
+
+1. Google Cloud Console → enable **AdMob API** in a project.
+2. **OAuth consent screen** → External → app name, support e-mail → scope
+   `https://www.googleapis.com/auth/admob.readonly` → **Publish app** (in *Testing* only test users
+   can sign in and refresh tokens expire after 7 days; `admob.readonly` is a sensitive scope, so a
+   public service needs Google's verification).
+3. **Credentials → Create credentials → OAuth client ID → Web application**, authorized redirect
+   URI `<PUBLIC_URL>/api/integrations/admob/oauth/callback` (for development also
+   `http://localhost:5173/api/integrations/admob/oauth/callback`).
+4. Put the client ID and secret into `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`.
+
+**Without it: your own OAuth client.**
+
 1. Google Cloud Console (any project) → **APIs & Services → Library** → enable **AdMob API**.
 2. **APIs & Services → OAuth consent screen** → External → add your Google account as a test
    user → add the scope `https://www.googleapis.com/auth/admob.readonly`.
@@ -50,7 +70,8 @@ Notes:
    `https://www.googleapis.com/auth/admob.readonly` → **Authorize APIs** with the Google account
    that owns the AdMob account → **Exchange authorization code for tokens** → copy the
    **refresh token**.
-5. AdMob → **Settings → Account information** → **Publisher ID** (`pub-…`).
+5. Optional: AdMob → **Settings → Account information** → **Publisher ID** (`pub-…`). Left
+   empty, it is read from the account the refresh token belongs to.
 
 Notes:
 - While the consent screen is in **Testing** status, Google expires refresh tokens after
@@ -79,3 +100,32 @@ Notes:
   daily sync. `diagnose app_store_connect` prints a note when the key's role does not allow this.
 - "Commissions & taxes" is customer price minus proceeds: Apple's commission plus the VAT or
   sales tax Apple collects in the customer's country.
+
+## RevenueCat
+
+1. RevenueCat → your project → **Project settings → API keys → + New secret API key**.
+2. Choose version **V2** and give read-only access to **Charts & metrics** (overview) and
+   **Project configuration** (projects). v1 keys and the public SDK keys (`appl_…`, `goog_…`) do
+   not work with API v2.
+3. Paste the key (`sk_…`). The **project ID** is optional: with the projects permission DevPulse
+   finds it; otherwise paste `proj…` or the project's dashboard address.
+
+Notes:
+- RevenueCat's API gives *current* values (active subscriptions, MRR). History starts on the day
+  you connect and grows with each daily sync.
+- A 403 means the key lacks one of the permissions above; DevPulse names the missing one.
+
+## Tracked links (where users come from)
+
+**Sources → Tracked links → New link** gives a short link (`<your address>/go/abc1234`) to paste
+anywhere as text: Instagram bio, TikTok, a Telegram post, an ad. On a click DevPulse counts it and
+sends the visitor to the store of their phone:
+
+- **Google Play** gets an install referrer `utm_source=<source>&utm_campaign=<campaign>`. Read it
+  on first launch with the [Play Install Referrer library](https://developer.android.com/google/play/installreferrer/library)
+  and send both as `source` / `campaign` in `identify` — this is exact.
+- **App Store** gets the campaign token `ct=<link code>`, which App Store Connect also shows under
+  *Sources → Campaigns*. iOS does not hand it to the app, so DevPulse credits the first *new* user
+  that identifies from the same network within 48 hours of a click (an estimate; the IP address is
+  never stored, only a keyed hash of it).
+- A `source` the app reports itself always wins.

@@ -64,7 +64,10 @@ fun devpulse(path: String, body: JSONObject) {
     })
 }
 
-devpulse("identify", JSONObject().put("email", user.email).put("source", installSource))
+// installSource / installCampaign: utm_source / utm_campaign from the Play Install Referrer
+// (com.android.installreferrer). DevPulse tracked links put them there; see docs/CONNECT.md.
+devpulse("identify", JSONObject().put("email", user.email)
+    .put("source", installSource).put("campaign", installCampaign))
 devpulse("events", JSONObject().put("events", JSONArray().put(JSONObject().put("name", "session_start"))))
 
 // Crashes: report on the next launch what the default handler caught.

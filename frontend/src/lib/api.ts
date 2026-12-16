@@ -19,6 +19,8 @@ import type {
   PushTarget,
   SdkSettings,
   SourcesData,
+  TrackedLink,
+  TrackedLinkInput,
   AppNotification,
   Application,
   ApplicationInput,
@@ -145,6 +147,8 @@ export const api = {
   // Credentials go to the backend once; responses never contain secrets.
   connect: (provider: string, credentials: Record<string, string>) =>
     request<Integration>(`/api/integrations/${provider}/connect`, { method: 'POST', ...json({ credentials }) }),
+  admobOAuthStart: () =>
+    request<{ url: string }>(`/api/integrations/admob/oauth/start?${params({ origin: window.location.origin })}`),
   relink: (provider: string, linkId: number, applicationId: number) =>
     request<Integration>(`/api/integrations/${provider}/links/${linkId}`, {
       method: 'PATCH',
@@ -176,6 +180,9 @@ export const api = {
   premium: (appId: number | null) => request<PremiumData>(`/api/audience/premium?${params({ app_id: appId })}`),
   sources: (appId: number | null, days: number) =>
     request<SourcesData>(`/api/audience/sources?${params({ app_id: appId, days })}`),
+  links: (appId: number | null) => request<TrackedLink[]>(`/api/links?${params({ app_id: appId })}`),
+  createLink: (body: TrackedLinkInput) => request<TrackedLink>('/api/links', { method: 'POST', ...json(body) }),
+  deleteLink: (id: number) => request<void>(`/api/links/${id}`, { method: 'DELETE' }),
   feedback: (q: { appId: number | null; status?: string; category?: string }) =>
     request<FeedbackData>(`/api/feedback?${params({ app_id: q.appId, status: q.status, category: q.category })}`),
   updateFeedback: (id: number, status: FeedbackStatus) =>

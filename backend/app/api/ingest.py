@@ -10,11 +10,12 @@ from collections import deque
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from app.api.deps import DB
+from app.api.links import attribute_from_click, ip_fingerprint
 from app.models import AppEvent, Application, AppUser, Feedback, LogEntry, PushDevice
 from app.services.audience import (
     DELETE_REASONS,
@@ -165,14 +166,14 @@ def _user(db, app: Application, ctx: Context, when: datetime) -> AppUser | None:
     return user
 
 
-def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> bool:
-    """Create or update one user from an identify body. False when the user was deleted."""
+def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUser | None:
+    """Create or update one user from an identify body. None when the user was deleted."""
     # local_naive also keeps a time sent from the future at now.
     first_seen = local_naive(body.first_seen_at) if body.first_seen_at else None
     last_seen = local_naive(body.last_seen_at) if body.last_seen_at else now
     user = _user(db, app, body, last_seen)
     if user is None:
-        return False
+        return None
     if first_seen is not None and first_seen < user.first_seen_at:
         user.first_seen_at = first_seen
     if user.last_seen_at < user.first_seen_at:
@@ -193,13 +194,17 @@ def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> bool:
         user.premium_until = as_local_naive(body.premium.until) if body.premium.until else None
     if body.properties:
         user.properties = {**(user.properties or {}), **body.properties}
-    return True
+    return user
 
 
 @router.post("/identify", status_code=202)
-def identify(body: IdentifyBody, app: IngestApp, db: DB) -> dict:
-    if not _identify(db, app, body, datetime.now()):
+def identify(body: IdentifyBody, app: IngestApp, db: DB, request: Request) -> dict:
+    now = datetime.now()
+    user = _identify(db, app, body, now)
+    if user is None:
         return {"ok": False, "reason": "deleted"}
+    # Called from the device: a new user without a source may have come from a tracked link.
+    attribute_from_click(db, app, user, ip_fingerprint(request), now)
     db.commit()
     return {"ok": True}
 
@@ -208,7 +213,7 @@ def identify(body: IdentifyBody, app: IngestApp, db: DB) -> dict:
 def identify_batch(body: IdentifyBatchBody, app: IngestApp, db: DB) -> dict:
     """Up to 100 users in one request, for a backend sending its users (also the existing ones)."""
     now = datetime.now()
-    deleted = sum(not _identify(db, app, u, now) for u in body.users)
+    deleted = sum(_identify(db, app, u, now) is None for u in body.users)
     db.commit()
     return {"accepted": len(body.users) - deleted, "deleted": deleted}
 

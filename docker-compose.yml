@@ -16,6 +16,8 @@ services:
       SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}         # operator panel at /admin
       DEFAULT_PLAN: ${DEFAULT_PLAN:-free}             # pro: every module unlocked (self-hosting)
       PUBLIC_URL: ${PUBLIC_URL:-}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}         # AdMob "Sign in with Google"
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
       BILLING_STRIPE_SECRET_KEY: ${BILLING_STRIPE_SECRET_KEY:-}
       BILLING_STRIPE_PRICE_ID: ${BILLING_STRIPE_PRICE_ID:-}
       BILLING_STRIPE_WEBHOOK_SECRET: ${BILLING_STRIPE_WEBHOOK_SECRET:-}

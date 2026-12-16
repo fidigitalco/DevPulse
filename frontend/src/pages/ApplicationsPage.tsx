@@ -150,6 +150,20 @@ export default function ApplicationsPage() {
                 ),
               },
               {
+                key: 'users',
+                header: t('col.users'),
+                align: 'right',
+                cell: (a) =>
+                  a.users ? (
+                    <span>
+                      {formatNumber(a.users)}
+                      <span className="block text-xs text-subtle">{t('apps.usersActive', { n: formatNumber(a.active_users_30d) })}</span>
+                    </span>
+                  ) : (
+                    <span className="text-subtle">—</span>
+                  ),
+              },
+              {
                 key: 'revenue',
                 header: t('col.revenue30'),
                 align: 'right',

@@ -18,6 +18,7 @@ from app.api import (
     billing,
     ingest,
     integrations,
+    links,
     push,
     settings,
 )
@@ -105,6 +106,7 @@ def create_app() -> FastAPI:
         push.router,
         billing.router,
         admin.router,
+        links.router,
     ):
         app.include_router(r)
     if cfg.static_dir:

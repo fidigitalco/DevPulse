@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { AlertTriangle, CalendarClock, ExternalLink, Info, KeyRound, Link2Off, Lock, RefreshCw, ShieldCheck } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge, StatusBadge } from '@/components/ui/Badge'
@@ -33,6 +34,17 @@ export default function IntegrationsPage() {
   const apps = useApi(api.applications, [dataVersion])
   const [connecting, setConnecting] = useState<Integration | null>(null)
   const { t } = useT()
+  const toast = useToast()
+  const [search, setSearch] = useSearchParams()
+  useEffect(() => {
+    const ok = search.get('oauth')
+    const err = search.get('oauth_error')
+    if (!ok && !err) return
+    if (ok) toast(t('int.connected', { name: 'AdMob' }))
+    else toast(t('int.oauthFailed', { name: 'AdMob', error: err ?? '' }), 'error')
+    setSearch({}, { replace: true })
+    invalidate()
+  }, [search, setSearch, toast, t, invalidate])
   const ownApps = (apps.data ?? []).filter((a) => !a.is_demo)
   const changed = () => {
     reload()
@@ -358,6 +370,18 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
     }
   }
 
+  const signInWithGoogle = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const { url } = await api.admobOAuthStart()
+      window.location.assign(url)
+    } catch (err) {
+      setError((err as Error).message)
+      setBusy(false)
+    }
+  }
+
   const enableDemo = async () => {
     if (!i) return
     setBusy(true)
@@ -415,8 +439,34 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
             <p className="rounded-md border border-warn/25 bg-warn/5 p-3 text-muted">{t('int.demoHint')}</p>
           ) : (
             <form onSubmit={submitLive} className="space-y-3" autoComplete="off">
+              {i.oauth_available && (
+                <div className="space-y-2 rounded-md border border-accent/25 bg-accent/5 p-3">
+                  <Button variant="primary" loading={busy} onClick={signInWithGoogle} className="w-full justify-center">
+                    {t('int.googleSignIn')}
+                  </Button>
+                  <p className="text-muted">{t('int.googleSignInHint')}</p>
+                </div>
+              )}
+              {i.provider === 'admob' && (
+                <details className="rounded-md border border-border p-3 text-muted" open={!i.oauth_available}>
+                  <summary className="cursor-pointer font-medium text-fg">{t('int.admobManualTitle')}</summary>
+                  <ol className="mt-2 list-decimal space-y-1 ps-4">
+                    <li>{t('int.admobStep1')}</li>
+                    <li>{t('int.admobStep2')}</li>
+                    <li>{t('int.admobStep3')}</li>
+                    <li>{t('int.admobStep4')}</li>
+                  </ol>
+                </details>
+              )}
+              {i.provider === 'revenuecat' && (
+                <ol className="list-decimal space-y-1 rounded-md border border-border p-3 ps-7 text-muted">
+                  <li>{t('int.rcStep1')}</li>
+                  <li>{t('int.rcStep2')}</li>
+                  <li>{t('int.rcStep3')}</li>
+                </ol>
+              )}
               <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-fg">
-                <KeyRound className="h-3.5 w-3.5 text-subtle" aria-hidden /> {t('int.needs')}
+                <KeyRound className="h-3.5 w-3.5 text-subtle" aria-hidden /> {i.oauth_available ? t('int.orManual') : t('int.needs')}
               </h3>
               {i.credential_fields.map((f, n) => {
                 const id = `cred-${i.provider}-${f.key}`

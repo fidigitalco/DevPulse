@@ -168,6 +168,8 @@ class ApplicationOut(BaseModel):
     connection_status: ConnectionStatus
     revenue_30d_minor: int
     active_subscriptions: int
+    users: int = 0  # app users the SDK reported (not deleted)
+    active_users_30d: int = 0
     currency: str
     created_at: datetime
 
@@ -217,6 +219,8 @@ class IntegrationOut(BaseModel):
     public_credentials: dict[str, str] = {}
     app_links: list[AppLinkOut] = []
     next_sync_at: datetime | None = None
+    # AdMob: the server has a Google OAuth client, so the user can just "Sign in with Google".
+    oauth_available: bool = False
 
 
 class ConnectBody(BaseModel):

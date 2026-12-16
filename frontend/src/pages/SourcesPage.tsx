@@ -1,7 +1,8 @@
 import { Share2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ProGate } from '@/components/audience/ProGate'
 import { StatGrid, StatTile } from '@/components/audience/StatTile'
+import { TrackedLinks } from '@/components/audience/TrackedLinks'
 import { BarList } from '@/components/charts/BarList'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Card, CardHeader } from '@/components/ui/Card'
@@ -36,6 +37,9 @@ function SourcesContent() {
   const { t, tx } = useT()
   const [days, setDays] = useState<Days>('30')
   const res = useApi(() => api.sources(appId, Number(days)), [appId, days, dataVersion])
+  useEffect(() => {
+    if (res.data && window.location.hash === '#links') document.getElementById('links')?.scrollIntoView({ behavior: 'smooth' })
+  }, [res.data])
   const d = res.data
   const label = (s: string) => (s ? tx(`sources.name.${s}`, s) : t('sources.unknown'))
   const best = d?.rows.filter((r) => r.users >= 5).sort((a, b) => (b.conversion ?? 0) - (a.conversion ?? 0))[0]
@@ -97,6 +101,7 @@ function SourcesContent() {
               />
             )}
           </Card>
+          <TrackedLinks appId={appId} />
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader title={t('sources.campaignsTitle')} />

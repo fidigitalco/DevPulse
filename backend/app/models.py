@@ -476,3 +476,42 @@ class PushCampaign(Base):
     sent_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ------------------------------------------------------------------------- tracked links
+class TrackedLink(Base):
+    """A short link (/go/<slug>) to share anywhere. Clicks are counted, the visitor is sent to the
+    right store, and the user who then opens the app is credited to the link's source/campaign."""
+
+    __tablename__ = "tracked_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    slug: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    source: Mapped[str] = mapped_column(String(64))
+    campaign: Mapped[str] = mapped_column(String(120), default="")
+    ios_url: Mapped[str] = mapped_column(String(500), default="")
+    android_url: Mapped[str] = mapped_column(String(500), default="")
+    web_url: Mapped[str] = mapped_column(String(500), default="")
+    clicks: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class LinkClick(Base):
+    """One click on a tracked link. ``ip_hash`` (salted, never the IP) matches the click to the
+    first app open from the same network shortly after, for platforms without an install referrer."""
+
+    __tablename__ = "link_clicks"
+    __table_args__ = (Index("ix_link_clicks_app_ip", "application_id", "ip_hash", "clicked_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("tracked_links.id", ondelete="CASCADE"), index=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    platform: Mapped[str] = mapped_column(String(16), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    clicked_at: Mapped[datetime] = mapped_column(DateTime)
+    app_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("app_users.id", ondelete="SET NULL"), nullable=True
+    )

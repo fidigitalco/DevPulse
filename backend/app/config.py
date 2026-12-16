@@ -49,6 +49,16 @@ class Settings(BaseSettings):
     billing_stripe_webhook_secret: str = ""
     public_url: str = ""  # e.g. https://devpulse.example.com, for checkout return links
 
+    # --- "Sign in with Google" for AdMob (optional). An OAuth client ("Web application") from a Google
+    # Cloud project with the AdMob API enabled. Its authorised redirect URI must be
+    # <PUBLIC_URL>/api/integrations/admob/oauth/callback. Without it, users paste their own OAuth client.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
+
     # --- super admin: e-mail addresses (comma-separated) that see every account under /admin.
     superadmin_emails: str = ""
 

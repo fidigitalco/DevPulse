@@ -1,3 +1,4 @@
+import { Link2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Assumptions } from '@/components/Assumptions'
 import { BarList } from '@/components/charts/BarList'
@@ -26,7 +27,12 @@ export default function AdvertisingPage() {
   const precise = (v: number) => formatMoney(v, currency, { precise: true })
 
   const header = (
-    <PageHeader title={t('ads.title')} description={t('ads.desc')} filters fetching={fetching && !loading} />
+    <PageHeader
+      title={t('ads.title')}
+      description={t('ads.desc')}
+      filters
+      fetching={fetching && !loading}
+    />
   )
   if (error && !data)
     return (
@@ -41,7 +47,10 @@ export default function AdvertisingPage() {
     return (
       <>
         {header}
-        <NoDataState what="advertising" />
+        <div className="space-y-4">
+          <NoDataState what="advertising" />
+          <LinksCallout />
+        </div>
       </>
     )
 
@@ -49,6 +58,7 @@ export default function AdvertisingPage() {
     <>
       {header}
       <div className="space-y-4">
+        <LinksCallout />
         <KpiGrid kpis={data?.kpis} currency={currency} period={data?.period} loading={loading} count={5} />
         <div className="grid gap-4 xl:grid-cols-3">
           <ChartCard
@@ -149,5 +159,20 @@ export default function AdvertisingPage() {
         {data && <Assumptions items={data.assumptions} />}
       </div>
     </>
+  )
+}
+
+function LinksCallout() {
+  const { t } = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/25 bg-accent/5 p-3.5 text-xs leading-relaxed text-muted">
+      <Link2 className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+      <p className="min-w-[200px] flex-1">
+        <span className="font-medium text-fg">{t('ads.linksTitle')}</span> {t('ads.linksBody')}
+      </p>
+      <Link to="/sources#links" className="font-medium text-accent hover:underline">
+        {t('ads.linksCta')} →
+      </Link>
+    </div>
   )
 }
