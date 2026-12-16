@@ -135,6 +135,7 @@ class StoreAnalytics:
     def __init__(self) -> None:
         self.days: dict[tuple[str, date], dict[str, int]] = {}
         self.names: dict[str, str] = {}
+        self.ids: dict[str, tuple[str | None, str]] = {}  # ref -> (bundle id, Apple ID)
 
 
 class AppStoreConnectAdapter(ProviderAdapter):
@@ -254,10 +255,14 @@ class AppStoreConnectAdapter(ProviderAdapter):
             refs.add(ref)
         for ref, name in store.names.items():
             sku_names.setdefault(ref.split(":", 1)[1], name)
-        for ref in refs:
+        for ref in refs | set(store.ids):
             sku = ref.split(":", 1)[1]
+            bundle_id, apple_id = store.ids.get(ref, (None, None))
             result.apps[ref] = AppInfo(
-                sku_names.get(sku, sku), tuple(sorted(sku_platforms.get(sku, {"ios"})))
+                sku_names.get(sku, sku),
+                tuple(sorted(sku_platforms.get(sku, {"ios"}))),
+                bundle_id,
+                (apple_id,) if apple_id else (),
             )
         return result
 
@@ -316,6 +321,7 @@ class AppStoreConnectAdapter(ProviderAdapter):
             attrs = app.get("attributes") or {}
             ref = f"asc:{attrs.get('sku') or app['id']}"
             name = attrs.get("name") or ref
+            out.ids[ref] = (attrs.get("bundleId"), str(app["id"]))
             try:
                 request_id = self._ongoing_request(http, token_fn, app["id"], notes, name)
                 if request_id is None:

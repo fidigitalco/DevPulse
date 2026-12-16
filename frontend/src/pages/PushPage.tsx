@@ -35,7 +35,7 @@ export default function PushPage() {
 }
 
 function PushContent() {
-  const { appId } = useFilters()
+  const { appId, setAppId } = useFilters()
   const { apps, dataVersion } = useWorkspace()
   const toast = useToast()
   const { t } = useT()
@@ -47,9 +47,16 @@ function PushContent() {
   const [sending, setSending] = useState(false)
   const [version, setVersion] = useState(0)
 
+  // The page's application filter and the form's application are one choice: picking either
+  // updates the other, so the campaign list always shows the app the form sends to.
   useEffect(() => {
-    if (app === '' && liveApps.length) setApp(appId && liveApps.some((a) => a.id === appId) ? appId : liveApps[0].id)
+    if (appId && liveApps.some((a) => a.id === appId)) setApp(appId)
+    else if (app === '' && liveApps.length) setApp(liveApps[0].id)
   }, [liveApps, appId, app])
+  const chooseApp = (id: number) => {
+    setApp(id)
+    setAppId(id)
+  }
 
   const size = useApi(() => (app ? api.pushAudience(app, target) : Promise.resolve(undefined)), [app, target, version])
   const list = useApi(() => api.pushCampaigns(appId), [appId, dataVersion, version])
@@ -88,7 +95,7 @@ function PushContent() {
           ) : (
             <>
               <Field label={t('push.app')} htmlFor="push-app">
-                <Select id="push-app" value={app} onChange={(e) => setApp(Number(e.target.value))}>
+                <Select id="push-app" value={app} onChange={(e) => chooseApp(Number(e.target.value))}>
                   {liveApps.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}

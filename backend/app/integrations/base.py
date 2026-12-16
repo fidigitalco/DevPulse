@@ -94,6 +94,8 @@ class AppInfo:
     name: str
     platforms: tuple[str, ...] = ()
     bundle_id: str | None = None
+    # Other store identifiers (App Store Apple ID, …) used to match the same app across providers.
+    store_ids: tuple[str, ...] = ()
 
 
 @dataclass

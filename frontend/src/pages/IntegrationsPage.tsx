@@ -3,6 +3,7 @@ import { AlertTriangle, CalendarClock, ExternalLink, Info, KeyRound, Link2Off, L
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { DataSourcesInfo } from '@/components/DataSourcesInfo'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge, StatusBadge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -13,7 +14,6 @@ import { Segmented } from '@/components/ui/Segmented'
 import { ErrorState, Skeleton } from '@/components/ui/States'
 import { useToast } from '@/context/ToastContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
-import { useApi } from '@/hooks/useApi'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
 import { formatDateTime, formatMoney, formatNumber, timeAgo } from '@/lib/format'
@@ -29,9 +29,10 @@ const MONOGRAM: Record<string, { text: string; color: string }> = {
 }
 
 export default function IntegrationsPage() {
-  const { dataVersion, invalidate } = useWorkspace()
-  const { data, error, loading, reload } = useApi(api.integrations, [dataVersion])
-  const apps = useApi(api.applications, [dataVersion])
+  // Integrations and applications come from the workspace context (fetched once per data change).
+  const { integrations: data, integrationsError: error, apps: allApps, invalidate } = useWorkspace()
+  const loading = !data && !error
+  const reload = invalidate
   const [connecting, setConnecting] = useState<Integration | null>(null)
   const { t } = useT()
   const toast = useToast()
@@ -45,12 +46,8 @@ export default function IntegrationsPage() {
     setSearch({}, { replace: true })
     invalidate()
   }, [search, setSearch, toast, t, invalidate])
-  const ownApps = (apps.data ?? []).filter((a) => !a.is_demo)
-  const changed = () => {
-    reload()
-    apps.reload()
-    invalidate()
-  }
+  const ownApps = (allApps ?? []).filter((a) => !a.is_demo)
+  const changed = () => invalidate()
 
   return (
     <>
@@ -62,6 +59,7 @@ export default function IntegrationsPage() {
           <span className="font-medium text-fg">{t('int.notice.title')}</span> {t('int.notice.body')}
         </p>
       </div>
+      <DataSourcesInfo />
 
       {error && !data ? (
         <Card>
@@ -152,12 +150,12 @@ function IntegrationCard({
 
   // Provider apps grouped by the application they feed, biggest earner first.
   const groups = Object.values(
-    i.app_links.reduce<Record<number, { id: number; name: string; revenue: number; subs: number; links: typeof i.app_links }>>((acc, l) => {
-      const g = (acc[l.application_id] ??= { id: l.application_id, name: l.application_name, revenue: l.revenue_30d_minor, subs: l.active_subscriptions, links: [] })
+    i.app_links.reduce<Record<number, { id: number; name: string; revenue: number; subs: number; downloads: number; links: typeof i.app_links }>>((acc, l) => {
+      const g = (acc[l.application_id] ??= { id: l.application_id, name: l.application_name, revenue: l.revenue_30d_minor, subs: l.active_subscriptions, downloads: l.downloads_30d, links: [] })
       g.links.push(l)
       return acc
     }, {}),
-  ).sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name))
+  ).sort((a, b) => b.revenue - a.revenue || b.downloads - a.downloads || a.name.localeCompare(b.name))
 
   const relink = async (linkId: number, appId: number) => {
     try {
@@ -261,6 +259,11 @@ function IntegrationCard({
               <li key={g.id} className="rounded-md border border-border bg-surface-2/40 p-2">
                 <div className="flex items-baseline gap-2">
                   <span className="min-w-0 flex-1 truncate font-medium text-fg">{g.name}</span>
+                  {g.downloads > 0 && (
+                    <span className="shrink-0 text-subtle">
+                      {formatNumber(g.downloads)} {t('series.downloads').toLowerCase()}
+                    </span>
+                  )}
                   {g.subs > 0 && (
                     <span className="shrink-0 text-subtle">
                       {formatNumber(g.subs)} {t('col.activeSubs').toLowerCase()}

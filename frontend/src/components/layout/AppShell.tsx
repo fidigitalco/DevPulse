@@ -10,9 +10,11 @@ import { useT } from '@/i18n/I18nProvider'
 import { ApiError } from '@/lib/api'
 import { Logo, SidebarContent } from './Sidebar'
 import { Notifications } from './Notifications'
+import { DESKTOP, useMediaQuery } from '@/hooks/useMediaQuery'
 
 export function AppShell() {
   const [drawer, setDrawer] = useState(false)
+  const desktop = useMediaQuery(DESKTOP)
   const location = useLocation()
   const { t } = useT()
   const { state } = useAuth()
@@ -53,7 +55,8 @@ export function AppShell() {
               </IconButton>
               <Logo />
             </div>
-            <Notifications />
+            {/* One bell at a time: the header's on desktop, this one on small screens (one fetch). */}
+            {!desktop && <Notifications />}
           </header>
           <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8 lg:pt-6">
             <ApiOfflineBanner />

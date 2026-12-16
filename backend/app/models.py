@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
     true,
 )
@@ -103,6 +104,10 @@ class Application(Base):
     platforms: Mapped[list] = mapped_column(JSON, default=list)  # ["ios", "android", "web"]
     category: Mapped[str] = mapped_column(String(40), default="Utilities")
     bundle_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    # Other store identifiers (App Store Apple ID, AdMob-linked store id) matched across providers.
+    store_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Provider whose sync created the application (None: added by the user or demo).
+    created_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     # Parameters the demo generator uses for this app; null for user-created apps.
     demo_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -126,6 +131,8 @@ class Integration(Base):
     status: Mapped[str] = mapped_column(String(20), default="not_connected")
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Re-read the full initial backfill window on the next sync (set when parsing changes).
+    backfill_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     sync_runs: Mapped[list["SyncRun"]] = relationship(
         back_populates="integration", cascade="all, delete-orphan", order_by="SyncRun.id.desc()"
@@ -340,6 +347,24 @@ class AppUser(Base):
     delete_reason: Mapped[str] = mapped_column(String(32), default="")
     delete_note: Mapped[str] = mapped_column(String(500), default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AppUserDay(Base):
+    """A day on which an app user was active (any SDK call), for daily active users and returns.
+
+    Kept separately from events because many apps only call identify and never send events."""
+
+    __tablename__ = "app_user_days"
+    __table_args__ = (
+        UniqueConstraint("app_user_id", "day"),
+        Index("ix_app_user_days_app_day", "application_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    app_user_id: Mapped[int] = mapped_column(ForeignKey("app_users.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
 
 
 class AppEvent(Base):

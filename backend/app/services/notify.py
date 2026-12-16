@@ -189,11 +189,13 @@ def check_anomalies(db: Session, ws: Workspace, today: date | None = None) -> in
         )
         if exists:
             continue
-        # Insight titles are English here; the in-app list falls back to title/body for template-less items.
+        # The English text is kept for e-mail; the app translates from the insight's keys and raw values.
         db.add(
             Notification(
                 workspace_id=ws.id,
                 kind="insight",
+                template="insight" if ins.i18n else None,
+                params=ins.i18n.model_dump() if ins.i18n else None,
                 title=ins.title[:160],
                 body=ins.body,
                 link=link,

@@ -172,7 +172,7 @@ function SkeletonList() {
   )
 }
 
-function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; format: (v: number) => string; axis: (v: number) => string }) {
+function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; format: (v: number) => string; axis: (v: number, max: number) => string }) {
   const theme = useChartTheme()
   const { t, tx, lang } = useT()
   const rtl = lang.dir === 'rtl'
@@ -180,6 +180,7 @@ function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; f
     .filter((i): i is BreakdownItem => !!i)
     .map((i) => ({ name: tx(`source.${i.key}`, i.label), current: i.value, previous: i.previous ?? 0 }))
   if (!rows.length) return <p className="py-10 text-center text-xs text-subtle">{t('dash.noPlatform')}</p>
+  const max = Math.max(0, ...rows.map((r) => Math.max(Math.abs(r.current), Math.abs(r.previous))))
   return (
     <>
       <ul className="mb-2 flex gap-4 px-2 text-xs text-muted">
@@ -195,7 +196,7 @@ function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; f
           <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="28%">
             <CartesianGrid vertical={false} stroke={theme.grid} />
             <XAxis dataKey="name" reversed={rtl} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={{ stroke: theme.grid }} />
-            <YAxis tickFormatter={axis} orientation={rtl ? 'right' : 'left'} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
+            <YAxis tickFormatter={(v: number) => axis(v, max)} allowDecimals={false} orientation={rtl ? 'right' : 'left'} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
             <Tooltip
               cursor={{ fill: theme.grid, opacity: 0.6 }}
               isAnimationActive={false}

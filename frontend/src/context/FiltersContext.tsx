@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import type { PeriodQuery } from '@/lib/api'
 import { toIsoDate } from '@/lib/format'
 import { resolveRange } from '@/lib/period'
@@ -42,6 +43,40 @@ function load(storageKey: string): FiltersState {
   return defaults()
 }
 
+const PRESETS: Preset[] = ['today', '7d', '30d', 'this_month', 'last_month', '1m', '3m', '6m', '9m', '12m', 'custom']
+const GRANULARITIES: Granularity[] = ['day', 'week', 'month']
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+
+/**
+ * Filters in the address bar (?app=3&range=custom&from=2026-11-01&to=2026-11-30&g=week), so a view
+ * can be shared as a link. Values in the URL win over the ones remembered in this browser.
+ */
+function fromUrl(params: URLSearchParams): Partial<FiltersState> {
+  const out: Partial<FiltersState> = {}
+  const app = params.get('app')
+  if (app && /^\d+$/.test(app)) out.appId = Number(app)
+  const range = params.get('range') as Preset | null
+  if (range && PRESETS.includes(range)) {
+    const from = params.get('from') ?? ''
+    const to = params.get('to') ?? ''
+    if (range !== 'custom') out.preset = range
+    else if (ISO.test(from) && ISO.test(to) && from <= to) Object.assign(out, { preset: 'custom', start: from, end: to })
+  }
+  const g = params.get('g') as Granularity | null
+  if (g && GRANULARITIES.includes(g)) out.granularity = g
+  return out
+}
+
+function toUrl(s: FiltersState): Record<string, string> {
+  return {
+    ...(s.appId !== null ? { app: String(s.appId) } : {}),
+    ...(s.preset !== '30d' ? { range: s.preset } : {}),
+    ...(s.preset === 'custom' ? { from: s.start, to: s.end } : {}),
+    ...(s.granularity !== 'day' ? { g: s.granularity } : {}),
+  }
+}
+const URL_KEYS = ['app', 'range', 'from', 'to', 'g']
+
 const MONTH_PRESET_VALUES: Preset[] = ['1m', '3m', '6m', '9m', '12m']
 
 /** Suggest a sensible chart granularity for a range length. */
@@ -57,12 +92,33 @@ function autoGranularity(preset: Preset, start: string, end: string): Granularit
 
 export function FiltersProvider({ userId, children }: { userId: number; children: ReactNode }) {
   const storageKey = `${STORAGE_PREFIX}.${userId}`
-  const [state, setState] = useState<FiltersState>(() => load(storageKey))
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [state, setState] = useState<FiltersState>(() => ({
+    ...load(storageKey),
+    ...fromUrl(new URLSearchParams(location.search)),
+  }))
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(state))
-    localStorage.removeItem(LEGACY_STORAGE_KEY) // pre-authentication, shared by everyone
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(state))
+      localStorage.removeItem(LEGACY_STORAGE_KEY) // pre-authentication, shared by everyone
+    } catch {
+      /* storage unavailable: the URL still carries the filters */
+    }
   }, [state, storageKey])
+
+  // Keep the address bar in step with the filters (also after navigating to another page).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const want = toUrl(state)
+    if (URL_KEYS.every((k) => (params.get(k) ?? undefined) === want[k])) return
+    URL_KEYS.forEach((k) => params.delete(k))
+    Object.entries(want).forEach(([k, v]) => params.set(k, v))
+    const search = params.toString()
+    // Same page, hash and history state: only the filter parameters change.
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '', hash: location.hash }, { replace: true, state: location.state })
+  }, [state, location.pathname, location.search, location.hash, location.state, navigate])
 
   const setPreset = useCallback(
     (preset: Preset) =>

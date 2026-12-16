@@ -91,6 +91,8 @@ export interface Application {
   category: string
   bundle_id: string | null
   is_demo: boolean
+  /** Provider whose sync created the application; null when added by the user. */
+  created_by: string | null
   connection_status: ConnectionStatus
   revenue_30d_minor: number
   active_subscriptions: number
@@ -138,6 +140,7 @@ export interface AppLink {
   application_name: string
   revenue_30d_minor: number
   active_subscriptions: number
+  downloads_30d: number
 }
 
 export interface Integration {
@@ -257,7 +260,7 @@ export interface AppNotification {
   title: string
   body: string
   template: string | null
-  params: Record<string, string | number> | null
+  params: Record<string, unknown> | null
   link: string | null
   created_at: string
   read_at: string | null

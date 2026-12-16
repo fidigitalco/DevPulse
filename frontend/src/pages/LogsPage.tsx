@@ -82,6 +82,8 @@ function LogsContent() {
   }
 
   const counts = data?.counts
+  // Nothing to clear (or not loaded yet): keep the destructive button disabled.
+  const clearable = counts ? (level === 'all' ? Object.values(counts).reduce((a, b) => a + b, 0) : counts[level]) > 0 : false
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
@@ -101,7 +103,7 @@ function LogsContent() {
           <Search className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
           <Input type="search" placeholder={t('logs.search')} aria-label={t('logs.search')} value={q} onChange={(e) => setQ(e.target.value)} className="ps-8" />
         </div>
-        <Button size="sm" variant="danger" className="ms-auto" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setConfirm(true)}>
+        <Button size="sm" variant="danger" className="ms-auto" disabled={!clearable} icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setConfirm(true)}>
           {level === 'all' ? t('logs.clearAll') : t('logs.clearLevel', { level: t(`logs.lv.${level}`) })}
         </Button>
       </div>

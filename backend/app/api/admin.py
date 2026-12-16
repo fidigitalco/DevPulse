@@ -17,6 +17,7 @@ from app.api.deps import DB, CurrentUser
 from app.config import get_settings
 from app.models import Application, AppUser, AuthSession, Integration, User, Workspace, WorkspaceMember
 from app.plans import effective_plan
+from app.schemas import Timestamp
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -60,23 +61,23 @@ class OwnerOut(BaseModel):
     name: str
     email: str
     is_active: bool
-    last_login_at: datetime | None
+    last_login_at: Timestamp | None
 
 
 class WorkspaceRow(BaseModel):
     id: int
     name: str
-    created_at: datetime
+    created_at: Timestamp
     owner: OwnerOut | None
     plan: str
-    plan_until: datetime | None
+    plan_until: Timestamp | None
     effective_plan: str
     has_subscription: bool
     members: int
     applications: int
     live_integrations: list[str]
     sdk_users: int
-    last_active_at: datetime | None
+    last_active_at: Timestamp | None
 
 
 class PlanUpdate(BaseModel):

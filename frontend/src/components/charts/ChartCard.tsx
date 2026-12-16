@@ -23,7 +23,7 @@ interface Props {
   series: SeriesDef[]
   kind: ChartKind
   format: (v: number) => string
-  formatAxis: (v: number) => string
+  formatAxis: (v: number, max: number) => string
   loading?: boolean
   empty?: boolean
   emptyMessage?: string

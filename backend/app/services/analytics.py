@@ -12,7 +12,8 @@ Definitions (also documented in docs/ANALYTICS.md):
 * Active subs        = active subscriptions at the end of the period.
 * MRR / ARR          = monthly recurring revenue at the end of the period / MRR × 12.
 * Churn rate         = cancellations ÷ active subscriptions at the start of the period, scaled to 30 days.
-* ARPU               = subscription revenue ÷ average active subscriptions, scaled to 30 days.
+* ARPU               = average MRR ÷ average active subscriptions (monthly revenue per subscriber;
+                       an annual payment counts as a twelfth per month, not all in one month).
 * eCPM / CTR         = earnings ÷ impressions × 1000 / clicks ÷ impressions.
 """
 
@@ -42,12 +43,16 @@ ASSUMPTIONS_REVENUE = [
     "AdMob earnings are already net of Google's share; no additional commission is applied.",
     "Each store transaction is counted once. Copies reported by RevenueCat are de-duplicated by "
     "canonical transaction ID at ingestion time.",
-    "Demo commission rates: App Store 15%, Google Play 15%, Stripe ≈3.4% (2.9% + 30¢).",
 ]
+ASSUMPTION_DEMO_FEES = "Demo commission rates: App Store 15%, Google Play 15%, Stripe ≈3.4% (2.9% + 30¢)."
+ASSUMPTION_LIVE_FEES = (
+    "Commissions are the fees each store reports. Apple's proceeds can also withhold VAT or other "
+    "taxes, so an App Store deduction can be larger than its 15% or 30% commission."
+)
 ASSUMPTIONS_SUBS = [
     "Active subscriptions and MRR are end-of-period values.",
     "Churn rate = cancellations ÷ active subscriptions at the start of the period, scaled to 30 days.",
-    "ARPU = subscription revenue ÷ average active subscriptions, scaled to 30 days.",
+    "ARPU = average MRR ÷ average active subscriptions; annual plans count a twelfth per month.",
     "ARR = MRR × 12.",
 ]
 ASSUMPTIONS_ADS = [
@@ -203,9 +208,12 @@ def churn_rate(cancellations: int, active_start: int, days: int) -> float | None
     return None if r is None else r * 30 / days
 
 
-def arpu(sub_revenue: int, avg_active: float, days: int) -> float | None:
-    r = safe_div(sub_revenue, avg_active)
-    return None if r is None else r * 30 / days
+def arpu(s: SubsData) -> float | None:
+    """Monthly revenue per subscriber: average MRR ÷ average active subscriptions."""
+    if not s.daily_mrr:
+        return None
+    avg_mrr = sum(s.daily_mrr.values()) / len(s.daily_mrr)
+    return safe_div(avg_mrr, s.avg_active)
 
 
 @dataclass
@@ -283,7 +291,7 @@ def _bucketize(daily: dict[date, float], p: Period, g: Granularity, mode: str = 
     out: dict[date, float] = {b: 0.0 for b in iter_buckets(p, g)}
     for d in sorted(daily):
         if p.start <= d <= p.end:
-            b = bucket_start(d, g)
+            b = bucket_start(d, g, p.week_start)
             out[b] = daily[d] if mode == "last" else out[b] + daily[d]
     return out
 
@@ -455,13 +463,13 @@ def _revenue_series(rev: RevenueData, p: Period, g: Granularity) -> list[SeriesP
         for b in iter_buckets(p, g)
     }
     for d, t in rev.by_day.items():
-        b = buckets[bucket_start(d, g)]
+        b = buckets[bucket_start(d, g, p.week_start)]
         b["gross"] += t.gross
         b["net"] += t.net
         b["refunds"] += t.refunds
         b["commissions"] += t.commissions
     for (d, src), v in rev.by_day_source.items():
-        buckets[bucket_start(d, g)][src] += v
+        buckets[bucket_start(d, g, p.week_start)][src] += v
     return [SeriesPoint(bucket=b, values=v) for b, v in buckets.items()]
 
 
@@ -542,23 +550,20 @@ def revenue(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Perio
         kpis=kpis,
         series=_revenue_series(rev, p, g),
         breakdowns=breakdowns,
-        assumptions=ASSUMPTIONS_REVENUE,
+        # Demo rates only describe demo data; live figures are what the stores deducted.
+        assumptions=[*ASSUMPTIONS_REVENUE, ASSUMPTION_DEMO_FEES if scope.is_demo else ASSUMPTION_LIVE_FEES],
     )
 
 
 def subscriptions(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Period, g: Granularity):
     prev = p.previous()
     s, sp = load_subscriptions(db, scope, p), load_subscriptions(db, scope, prev)
-    rev, rev_prev = load_revenue(db, scope, p), load_revenue(db, scope, prev)
     apps = repo.app_names(db, ws.id)
     churn, churn_prev = (
         churn_rate(s.cancellations, s.active_start, p.days),
         churn_rate(sp.cancellations, sp.active_start, prev.days),
     )
-    a, ap = (
-        arpu(rev.total.subscription, s.avg_active, p.days),
-        arpu(rev_prev.total.subscription, sp.avg_active, prev.days),
-    )
+    a, ap = arpu(s), arpu(sp)
 
     kpis = [
         Kpi(
@@ -735,7 +740,7 @@ def advertising(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: P
     ]
     buckets = {b: [0, 0, 0] for b in iter_buckets(p, g)}
     for d, (imp, clk, earn) in ad.by_day.items():
-        b = buckets[bucket_start(d, g)]
+        b = buckets[bucket_start(d, g, p.week_start)]
         b[0] += imp
         b[1] += clk
         b[2] += earn

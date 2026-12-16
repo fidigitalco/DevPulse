@@ -30,9 +30,21 @@ export function platformLabel(p: string, unknown: string): string {
 }
 
 /** BarList rows from {key, count} pairs. */
-export function toBreakdown(rows: { key: string; value: number; label?: string }[]): BreakdownItem[] {
+/**
+ * Rows as bar-list items. Shares are of the sum of *all* rows, so they add up to 100%; with
+ * `limit`, rows past the first `limit` are folded into one `otherLabel` row instead of dropped.
+ */
+export function toBreakdown(
+  rows: { key: string; value: number; label?: string }[],
+  opts: { limit?: number; otherLabel?: string } = {},
+): BreakdownItem[] {
   const total = rows.reduce((s, r) => s + r.value, 0)
-  return rows.map((r) => ({
+  let shown = rows
+  if (opts.limit && rows.length > opts.limit) {
+    const rest = rows.slice(opts.limit - 1).reduce((s, r) => s + r.value, 0)
+    shown = [...rows.slice(0, opts.limit - 1), { key: '__other__', value: rest, label: opts.otherLabel ?? '…' }]
+  }
+  return shown.map((r) => ({
     key: r.key || '—',
     label: r.label ?? (r.key || '—'),
     value: r.value,

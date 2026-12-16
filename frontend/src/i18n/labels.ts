@@ -3,10 +3,20 @@ import { formatChange, formatMoney, formatNumber, formatPercent } from '@/lib/fo
 import type { AppNotification, Insight, InsightParam } from '@/lib/types'
 import { useT } from './I18nProvider'
 
+type Tx = ReturnType<typeof useT>['tx']
+
 /** Localised title/body/metric for an insight, falling back to the API's English text. */
 export function useInsightText(insight: Insight) {
   const { tx } = useT()
   const { currency } = useWorkspace()
+  return insightText(insight, tx, currency)
+}
+
+function insightText(
+  insight: Pick<Insight, 'title' | 'body' | 'i18n'> & Partial<Pick<Insight, 'metric_label' | 'metric_value'>>,
+  tx: Tx,
+  currency: string,
+) {
   const tpl = insight.i18n
   if (!tpl) return { title: insight.title, body: insight.body, metricLabel: insight.metric_label, metricValue: insight.metric_value }
   const fmt = (p: InsightParam): string => {
@@ -40,11 +50,22 @@ export function useInsightText(insight: Insight) {
 
 /** Localised notification text; unknown templates keep the stored English text. */
 export function useNotificationText() {
-  const { tx } = useT()
+  const { tx, lang } = useT()
+  const { currency } = useWorkspace()
   return (n: AppNotification) => {
+    if (n.template === 'insight' && n.params && 'title' in n.params) {
+      const t = insightText({ title: n.title, body: n.body, i18n: n.params as unknown as Insight['i18n'] }, tx, currency)
+      return { title: t.title, body: t.body }
+    }
+    if (!n.template && n.kind === 'insight') {
+      // Older alerts stored English text only; their link names the insight (/?alert=<id>:<week>).
+      const id = new URLSearchParams((n.link ?? '').split('?')[1] ?? '').get('alert')?.split(':')[0]
+      const title = id ? tx(`insight.${id}.title`, '') : ''
+      if (title) return { title, body: lang.code.startsWith('en') ? n.body : '' }
+    }
     if (!n.template) return { title: n.title, body: n.body }
     const params = Object.fromEntries(
-      Object.entries(n.params ?? {}).map(([k, v]) => [k, typeof v === 'number' ? formatNumber(v) : v]),
+      Object.entries(n.params ?? {}).map(([k, v]) => [k, typeof v === 'number' ? formatNumber(v) : String(v)]),
     )
     return {
       title: tx(`notif.${n.template}.title`, n.title, params),

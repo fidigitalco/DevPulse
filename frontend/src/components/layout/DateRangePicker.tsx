@@ -88,6 +88,7 @@ function CustomRange({
   const today = toIsoDate(new Date())
   let error: string | null = null
   if (!s || !e) error = t('range.errBoth')
+  else if (s > today || e > today) error = t('range.errFuture')
   else if (s > e) error = t('range.errOrder')
   else if ((new Date(e).getTime() - new Date(s).getTime()) / 86_400_000 + 1 > MAX_RANGE_DAYS)
     error = t('range.errMax', { days: MAX_RANGE_DAYS })

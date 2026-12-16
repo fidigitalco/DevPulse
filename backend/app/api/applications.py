@@ -44,6 +44,43 @@ def _user_counts(db, ws_id: int, app_id: int | None = None) -> dict[int, tuple[i
     return {a: (int(n), int(active or 0)) for a, n, active in db.execute(stmt).all()}
 
 
+STORE_PLATFORM = {"app_store_connect": "ios", "google_play_console": "android"}
+PLATFORM_ORDER = ("ios", "android", "web")
+
+
+def _seen_platforms(db, ws_id: int, app_id: int | None = None) -> dict[int, set[str]]:
+    """application id -> platforms its connected stores and SDK users show it runs on."""
+    out: dict[int, set[str]] = {}
+    links = (
+        select(AppLink.application_id, Integration.provider)
+        .join(Integration, Integration.id == AppLink.integration_id)
+        .where(Integration.workspace_id == ws_id, Integration.status.in_(("connected", "error")))
+    )
+    sdk = (
+        select(AppUser.application_id, AppUser.platform)
+        .where(AppUser.workspace_id == ws_id, AppUser.deleted_at.is_(None))
+        .group_by(AppUser.application_id, AppUser.platform)
+    )
+    if app_id is not None:
+        links = links.where(AppLink.application_id == app_id)
+        sdk = sdk.where(AppUser.application_id == app_id)
+    for a, provider in db.execute(links):
+        if provider in STORE_PLATFORM:
+            out.setdefault(a, set()).add(STORE_PLATFORM[provider])
+    for a, platform in db.execute(sdk):
+        if platform in PLATFORM_ORDER:
+            out.setdefault(a, set()).add(platform)
+    return out
+
+
+def _platforms(app: Application, seen: set[str]) -> list[str]:
+    declared = list(app.platforms or [])
+    if seen and app.created_by and declared == ["web"]:
+        declared = []  # placeholder from a sync that did not know the platform
+    extra = [p for p in PLATFORM_ORDER if p in seen and p not in declared]
+    return declared + extra
+
+
 def _to_out(
     db,
     ws,
@@ -51,6 +88,7 @@ def _to_out(
     providers: frozenset[str],
     demo: frozenset[str] = frozenset(),
     users: dict[int, tuple[int, int]] | None = None,
+    seen: dict[int, set[str]] | None = None,
 ) -> ApplicationOut:
     if app.demo_profile:
         used = {STORE_PROVIDER[s] for s in app.demo_profile.get("stores", {})}
@@ -66,15 +104,18 @@ def _to_out(
     if users is None:
         users = _user_counts(db, ws.id, app.id)
     total_users, active_users = users.get(app.id, (0, 0))
+    if seen is None:
+        seen = _seen_platforms(db, ws.id, app.id)
     return ApplicationOut(
         id=app.id,
         name=app.name,
         icon=app.icon,
         color=app.color,
-        platforms=app.platforms,
+        platforms=_platforms(app, seen.get(app.id, set())),
         category=app.category,
         bundle_id=app.bundle_id,
         is_demo=app.is_demo,
+        created_by=app.created_by,
         connection_status=status,
         revenue_30d_minor=revenue,
         active_subscriptions=subs,
@@ -97,7 +138,8 @@ def list_applications(db: DB, ws: WS):
     providers, demo = active_providers(db, ws.id), demo_providers(db, ws.id)
     apps = db.scalars(select(Application).where(Application.workspace_id == ws.id).order_by(Application.id))
     users = _user_counts(db, ws.id)
-    return [_to_out(db, ws, a, providers, demo, users) for a in apps]
+    seen = _seen_platforms(db, ws.id)
+    return [_to_out(db, ws, a, providers, demo, users, seen) for a in apps]
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)

@@ -12,6 +12,7 @@ import { useHelp } from '@/help/HelpContext'
 import { PageHelpBody } from '@/help/PageHelp'
 import type { HelpUi } from '@/help/types'
 import { normalizeSearch } from '@/help/search'
+import { isServerSetup, useServerAdmin } from '@/hooks/useServerAdmin'
 
 function HelpCode({ code, ui }: { code: string; ui: HelpUi }) {
   return <CodeBlock code={code} copyLabel={ui.copyCode} copiedLabel={ui.copied} />
@@ -41,18 +42,21 @@ export default function HelpPage() {
     return () => window.clearTimeout(timer)
   }, [hash])
 
+  const admin = useServerAdmin()
   const faq = useMemo(() => {
     const q = normalizeSearch(query)
-    if (!q) return content.faq
-    return content.faq.filter((f) => normalizeSearch(`${f.q} ${f.a} ${f.code ?? ''}`).includes(q))
-  }, [content.faq, query])
+    const all = admin ? content.faq : content.faq.filter((f) => !isServerSetup(`${f.q} ${f.a} ${f.code ?? ''}`))
+    if (!q) return all
+    return all.filter((f) => normalizeSearch(`${f.q} ${f.a} ${f.code ?? ''}`).includes(q))
+  }, [content.faq, query, admin])
+  const credentials = admin ? content.credentials : content.credentials.filter((c) => !isServerSetup(c.whereAdd))
 
   const toc = [
     { id: 'setup', label: ui.setupTitle },
     { id: 'pages', label: ui.pagesTitle },
     { id: 'keys', label: ui.keysTitle },
     { id: 'sdk', label: ui.sdkTitle },
-    { id: 'env', label: ui.envTitle },
+    ...(admin ? [{ id: 'env', label: ui.envTitle }] : []),
     { id: 'faq', label: ui.faqTitle },
   ]
 
@@ -166,7 +170,7 @@ export default function HelpPage() {
       <section className="mt-8">
         <SectionTitle id="keys" title={ui.keysTitle} desc={ui.keysDesc} />
         <div className="grid gap-4 xl:grid-cols-2">
-          {content.credentials.map((c) => (
+          {credentials.map((c) => (
             <Card key={c.id} id={`key-${c.id}`} className="scroll-mt-20">
               <CardHeader
                 title={c.name}
@@ -235,6 +239,7 @@ export default function HelpPage() {
         </Card>
       </section>
 
+      {admin && (
       <section className="mt-8">
         <SectionTitle id="env" title={ui.envTitle} desc={ui.envDesc} />
         <Card className="overflow-x-auto">
@@ -269,6 +274,7 @@ export default function HelpPage() {
           </table>
         </Card>
       </section>
+      )}
 
       <section className="mt-8">
         <SectionTitle id="faq" title={ui.faqTitle} />

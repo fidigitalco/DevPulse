@@ -13,12 +13,25 @@ Financial → "Copy Cloud Storage URI"). Give a service account the *View financ
   report once it appears.
 * ``stats/installs/installs_<package>_YYYYMM_overview.csv`` (UTF-16): daily user installs.
 
-Subscriber counts are not part of these exports; connect RevenueCat for subscription metrics.
+A row is a subscription when it has a base plan, its product type says so ("subscription",
+"subs" or 2), or its order id carries a renewal suffix (``GPA.…..0``). Column names are matched
+ignoring case and spacing, because Play renames them now and then.
+
+Subscriber counts are not part of these exports, so they are derived from subscription charges:
+each charge keeps one subscription active for its billing period (from the base plan / product
+id: weekly, monthly, quarterly, half-yearly or yearly; otherwise the gap to the next charge of
+the same order, or a month). The first charge of an order is a new subscription and a new paying
+customer. Charges up to a year before the sync window are read so subscriptions bought before it
+are still counted. RevenueCat, when linked to the same application, replaces these estimates
+(see ``repositories.metrics.subscription_rows``).
 """
 
 import csv
 import io
+import re
 import zipfile
+from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -32,6 +45,7 @@ from app.integrations.base import (
     InvalidCredentials,
     NormalizedAnalyticsDay,
     NormalizedRevenue,
+    NormalizedSubscriptionDay,
     ProviderAdapter,
     raise_for_provider,
 )
@@ -40,6 +54,18 @@ from app.integrations.google_auth import parse_service_account, service_account_
 STORAGE = "https://storage.googleapis.com/storage/v1/b"
 SCOPE = "https://www.googleapis.com/auth/devstorage.read_only"
 ESTIMATED_FEE = 0.15
+# Subscriptions bought this long before the sync window can still be active inside it.
+SUBSCRIPTION_LOOKBACK_DAYS = 366
+SUBSCRIPTION_TYPES = {"subscription", "subscriptions", "subs", "sub", "2"}
+RENEWAL = re.compile(r"^(.+?)\.\.(\d+)$")  # GPA.1234-5678-9012-34567..3 = a renewal of GPA.1234-…
+PERIODS = (7, 30, 91, 182, 365)
+PERIOD_HINTS = (
+    (re.compile(r"week|7d|1w"), 7),
+    (re.compile(r"quarter|3m|90d"), 91),
+    (re.compile(r"half|6m|semi"), 182),
+    (re.compile(r"year|annual|12m|365d|1y"), 365),
+    (re.compile(r"month|1m|30d"), 30),
+)
 
 
 def _months(start: date, end: date) -> list[str]:
@@ -76,11 +102,66 @@ def _read_csv(raw: bytes) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text)))
 
 
+def _norm(name: str) -> str:
+    return name.lower().replace(" ", "").replace("_", "")
+
+
+def _get(row: dict[str, str], *names: str) -> str:
+    """Column value by any of ``names``, ignoring case and spacing."""
+    for n in names:
+        if row.get(n) is not None:
+            return row[n].strip()
+    norm = {_norm(k): v for k, v in row.items() if k}
+    for n in names:
+        v = norm.get(_norm(n))
+        if v is not None:
+            return v.strip()
+    return ""
+
+
+def _is_subscription(row: dict[str, str], order: str) -> bool:
+    return bool(
+        _get(row, "Base Plan ID")
+        or _get(row, "Product Type").lower() in SUBSCRIPTION_TYPES
+        or RENEWAL.match(order)
+    )
+
+
+def _renewed_orders(orders) -> set[str]:
+    """Order ids that have a renewal (``X..0`` renews ``X``): their first charge was a subscription."""
+    return {m.group(1) for o in orders if (m := RENEWAL.match(o))}
+
+
+def _period_hint(*texts: str) -> int | None:
+    """Billing period in days from a base plan / product id such as "premium-yearly"."""
+    for text in texts:
+        t = re.sub(r"[\s_\-.]", "", (text or "").lower())
+        for pattern, days in PERIOD_HINTS:
+            if t and pattern.search(t):
+                return days
+    return None
+
+
+@dataclass
+class _SubCharge:
+    ref: str  # application_ref
+    order: str  # order id without the renewal suffix
+    day: date
+    amount: float  # gross, in ``currency`` major units
+    currency: str
+    period: int | None
+
+
+def _charge(ref: str, order: str, day: date, amount: float, currency: str, period: int | None) -> _SubCharge:
+    m = RENEWAL.match(order)
+    return _SubCharge(ref, m.group(1) if m else order, day, amount, currency, period)
+
+
 class GooglePlayConsoleAdapter(ProviderAdapter):
     provider_id = "google_play_console"
     display_name = "Google Play Console"
-    description = "Earnings, fees, refunds and installs for your Android apps."
-    capabilities = ("revenue", "app_analytics")
+    description = "Earnings, fees, refunds, subscriptions and installs for your Android apps."
+    capabilities = ("revenue", "subscriptions", "app_analytics")
     reports_stores = ("google_play",)
     docs_url = "https://support.google.com/googleplay/android-developer/answer/6135870"
     credential_fields = (
@@ -147,22 +228,32 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
         headers = self._auth(http, credentials)
         bucket = credentials["bucket_id"]
         result = FetchResult()
+        charges: list[_SubCharge] = []
         install_files = self._list(http, headers, bucket, "stats/installs/installs_")
-        for month in _months(start, end):
+        window = set(_months(start, end))
+        for month in _months(start - timedelta(days=SUBSCRIPTION_LOOKBACK_DAYS), end):
+            emit = month in window  # earlier months only feed the subscription history
             earnings = self._list(http, headers, bucket, f"earnings/earnings_{month}")
             if earnings:
                 for name in earnings:
-                    self._earnings(_read_csv(self._download(http, headers, bucket, name)), start, end, result)
-                y, m = int(month[:4]), int(month[4:])
-                first = date(y, m, 1)
-                last = (date(y + (m == 12), m % 12 + 1, 1)) - timedelta(days=1)
-                result.supersede.append(("gpsales:", first, last))
+                    rows = _read_csv(self._download(http, headers, bucket, name))
+                    self._earnings(rows, start, end, result, charges, emit)
+                if emit:
+                    y, m = int(month[:4]), int(month[4:])
+                    first = date(y, m, 1)
+                    last = (date(y + (m == 12), m % 12 + 1, 1)) - timedelta(days=1)
+                    result.supersede.append(("gpsales:", first, last))
             else:
                 for name in self._list(http, headers, bucket, f"sales/salesreport_{month}"):
-                    self._sales(_read_csv(self._download(http, headers, bucket, name)), start, end, result)
-            for name in install_files:
-                if name.endswith(f"_{month}_overview.csv"):
-                    self._installs(_read_csv(self._download(http, headers, bucket, name)), start, end, result)
+                    rows = _read_csv(self._download(http, headers, bucket, name))
+                    self._sales(rows, start, end, result, charges, emit)
+            if emit:
+                for name in install_files:
+                    if name.endswith(f"_{month}_overview.csv"):
+                        self._installs(
+                            _read_csv(self._download(http, headers, bucket, name)), start, end, result
+                        )
+        self._subscriptions(charges, start, end, result)
         return result
 
     def _app(self, result: FetchResult, package: str, title: str | None) -> str:
@@ -171,38 +262,46 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
             result.apps[ref] = AppInfo(title or package, ("android",), package)
         return ref
 
-    def _earnings(self, rows, start, end, result: FetchResult) -> None:
+    def _earnings(self, rows, start, end, result: FetchResult, charges: list[_SubCharge], emit: bool) -> None:
         orders: dict[tuple[str, bool], dict] = {}
         for r in rows:
-            day = _parse_date(r.get("Transaction Date", ""))
-            if day is None or not (start <= day <= end):
+            day = _parse_date(_get(r, "Transaction Date"))
+            if day is None or day > end:
                 continue
-            ttype = (r.get("Transaction Type") or "").strip().lower()
+            ttype = _get(r, "Transaction Type").lower()
             refund = "refund" in ttype
-            order = (r.get("Description") or "").strip()
+            order = _get(r, "Description")
             o = orders.setdefault(
                 (order, refund),
                 {
                     "day": day,
-                    "pkg": (r.get("Product id") or "").strip(),
-                    "title": (r.get("Product Title") or "").strip(),
-                    "cur": (r.get("Merchant Currency") or "USD").strip().upper(),
-                    "sub": bool((r.get("Base Plan ID") or "").strip())
-                    or (r.get("Product Type") or "") == "2",
+                    "pkg": _get(r, "Product id", "Package Name"),
+                    "title": _get(r, "Product Title"),
+                    "cur": (_get(r, "Merchant Currency") or "USD").upper(),
+                    "sub": False,
+                    "period": None,
                     "charge": 0.0,
                     "fee": 0.0,
                 },
             )
-            amount = _num(r.get("Amount (Merchant Currency)"))
+            o["sub"] = o["sub"] or _is_subscription(r, order)
+            o["period"] = o["period"] or _period_hint(_get(r, "Base Plan ID"), _get(r, "Sku Id", "SKU ID"))
+            amount = _num(_get(r, "Amount (Merchant Currency)"))
             if ttype.startswith("charge"):
                 o["charge"] += amount
             elif ttype.startswith("google fee"):
                 o["fee"] += amount
+        renewed = _renewed_orders(order for order, _ in orders)
         for (order, refund), o in orders.items():
             if not o["charge"] and not o["fee"]:
                 continue
-            mu = 10 ** minor_unit(o["cur"])
+            o["sub"] = o["sub"] or order in renewed
             ref = self._app(result, o["pkg"], o["title"])
+            if o["sub"] and not refund and o["charge"] > 0:
+                charges.append(_charge(ref, order, o["day"], o["charge"], o["cur"], o["period"]))
+            if not emit or not (start <= o["day"] <= end):
+                continue
+            mu = 10 ** minor_unit(o["cur"])
             kind = "refund" if refund else ("subscription" if o["sub"] else "purchase")
             result.revenue.append(
                 NormalizedRevenue(
@@ -218,26 +317,30 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                 )
             )
 
-    def _sales(self, rows, start, end, result: FetchResult) -> None:
+    def _sales(self, rows, start, end, result: FetchResult, charges: list[_SubCharge], emit: bool) -> None:
+        emitted = False
+        renewed = _renewed_orders(_get(r, "Order Number") for r in rows)
         for r in rows:
-            day = _parse_date(r.get("Order Charged Date", ""))
-            if day is None or not (start <= day <= end):
+            day = _parse_date(_get(r, "Order Charged Date"))
+            if day is None or day > end:
                 continue
-            status = (r.get("Financial Status") or "").strip().lower()
+            status = _get(r, "Financial Status").lower()
             if status not in ("charged", "refund", "refunded", "partial refund"):
                 continue
-            cur = (r.get("Currency of Sale") or "USD").strip().upper()
+            cur = (_get(r, "Currency of Sale") or "USD").upper()
             mu = 10 ** minor_unit(cur)
-            gross = abs(_num(r.get("Item Price")))
+            gross = abs(_num(_get(r, "Item Price")))
             refund = status != "charged"
-            ref = self._app(
-                result, (r.get("Product ID") or "").strip(), (r.get("Product Title") or "").strip()
-            )
-            order = (r.get("Order Number") or "").strip()
+            ref = self._app(result, _get(r, "Product ID", "Package Name"), _get(r, "Product Title"))
+            order = _get(r, "Order Number")
+            sub = _is_subscription(r, order) or order in renewed
+            if sub and not refund and gross > 0:
+                period = _period_hint(_get(r, "Base Plan ID"), _get(r, "SKU ID", "Sku Id"))
+                charges.append(_charge(ref, order, day, gross, cur, period))
+            if not emit or not (start <= day <= end):
+                continue
+            emitted = True
             fee = round(gross * ESTIMATED_FEE * mu)
-            sub = (
-                bool((r.get("Base Plan ID") or "").strip()) or (r.get("Product Type") or "") == "subscription"
-            )
             result.revenue.append(
                 NormalizedRevenue(
                     application_ref=ref,
@@ -250,16 +353,71 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                     currency=cur,
                 )
             )
-        if rows:
+        if emitted:
             result.notes.append(
                 "Google Play sales reports have no fees; a 15% fee is estimated until earnings arrive."
             )
 
     def _installs(self, rows, start, end, result: FetchResult) -> None:
         for r in rows:
-            day = _parse_date(r.get("Date", ""))
+            day = _parse_date(_get(r, "Date"))
             if day is None or not (start <= day <= end):
                 continue
-            ref = self._app(result, (r.get("Package Name") or "").strip(), None)
-            installs = r.get("Daily User Installs") or r.get("Install events") or "0"
+            ref = self._app(result, _get(r, "Package Name"), None)
+            installs = _get(r, "Daily User Installs") or _get(r, "Install events") or "0"
             result.analytics.append(NormalizedAnalyticsDay(ref, day, downloads=int(_num(installs))))
+
+    def _subscriptions(self, charges: list[_SubCharge], start: date, end: date, result: FetchResult) -> None:
+        """Daily active subscriptions, new subscriptions, lapses and MRR derived from charges.
+
+        Rows are emitted per (app, currency); the sync service merges currencies per day."""
+        if not charges:
+            return
+        # The same order can appear in both an earnings and a sales report: keep one charge per day.
+        unique = {(c.ref, c.order, c.day): c for c in charges}
+        by_order: dict[tuple[str, str], list[_SubCharge]] = defaultdict(list)
+        for c in unique.values():
+            by_order[(c.ref, c.order)].append(c)
+        last_day = min(end, date.today())
+        # (app, currency) -> day -> [active, new, lapsed, mrr in minor units]
+        days: dict[tuple[str, str], dict[date, list[float]]] = defaultdict(
+            lambda: defaultdict(lambda: [0, 0, 0, 0.0])
+        )
+        new_customers: dict[tuple[str, date], int] = defaultdict(int)
+        for (ref, _order), items in by_order.items():
+            items.sort(key=lambda c: c.day)
+            for i, c in enumerate(items):
+                nxt = items[i + 1] if i + 1 < len(items) else None
+                period = c.period
+                if period is None and nxt is not None:
+                    gap = (nxt.day - c.day).days
+                    period = min(PERIODS, key=lambda p: abs(p - gap))
+                period = period or 30
+                covered_until = c.day + timedelta(days=period - 1)
+                if nxt is not None:
+                    covered_until = max(covered_until, nxt.day - timedelta(days=1))
+                per_day = days[(ref, c.currency)]
+                mrr = c.amount * 30 / period * 10 ** minor_unit(c.currency)
+                d = max(c.day, start)
+                while d <= min(covered_until, last_day):
+                    per_day[d][0] += 1
+                    per_day[d][3] += mrr
+                    d += timedelta(days=1)
+                if i == 0 and start <= c.day <= last_day:
+                    per_day[c.day][1] += 1
+                    new_customers[(ref, c.day)] += 1
+                lapsed = covered_until + timedelta(days=1)
+                if nxt is None and start <= lapsed <= last_day:
+                    per_day[lapsed][2] += 1
+        for (ref, currency), per_day in days.items():
+            d = start
+            while d <= last_day:
+                active, new, lapsed, mrr = per_day.get(d, (0, 0, 0, 0.0))
+                result.subscriptions.append(
+                    NormalizedSubscriptionDay(
+                        ref, d, int(active), int(new), int(lapsed), round(mrr), currency
+                    )
+                )
+                d += timedelta(days=1)
+        for (ref, d), n in new_customers.items():
+            result.analytics.append(NormalizedAnalyticsDay(ref, d, new_customers=n))

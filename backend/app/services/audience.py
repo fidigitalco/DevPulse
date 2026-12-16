@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Application, AppUser, CrashEvent, CrashGroup
+from app.models import Application, AppUser, AppUserDay, CrashEvent, CrashGroup
 
 PLATFORMS = {"ios", "android", "web"}
 DELETE_REASONS = {
@@ -62,6 +62,8 @@ def get_or_create_user(db: Session, app: Application, external_id: str, when: da
         select(AppUser).where(AppUser.application_id == app.id, AppUser.external_id == external_id)
     )
     if user is not None:
+        if when.date() != user.last_seen_at.date():
+            record_active_day(db, user, when)
         if when > user.last_seen_at:
             user.last_seen_at = when
         return user
@@ -80,7 +82,29 @@ def get_or_create_user(db: Session, app: Application, external_id: str, when: da
         user = db.scalar(
             select(AppUser).where(AppUser.application_id == app.id, AppUser.external_id == external_id)
         )
+    else:
+        record_active_day(db, user, when)
     return user
+
+
+def record_active_day(db: Session, user: AppUser, when: datetime) -> None:
+    """Remember that ``user`` was active on ``when``'s day (once per user and day)."""
+    day = when.date()
+    exists = db.scalar(select(AppUserDay.id).where(AppUserDay.app_user_id == user.id, AppUserDay.day == day))
+    if exists is not None:
+        return
+    try:
+        with db.begin_nested():
+            db.add(
+                AppUserDay(
+                    workspace_id=user.workspace_id,
+                    application_id=user.application_id,
+                    app_user_id=user.id,
+                    day=day,
+                )
+            )
+    except IntegrityError:  # recorded by a concurrent request
+        pass
 
 
 _ADDR = re.compile(r"0x[0-9a-fA-F]+|\b\d+\b")

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
+import { isServerSetup, useServerAdmin } from '@/hooks/useServerAdmin'
 import { findPageHelp, pageAnchor, useHelpContent } from '.'
 import type { DataSource, HelpUi, PageHelp } from './types'
 
@@ -30,9 +31,10 @@ export function PageHelpBody({ page, ui }: { page: PageHelp; ui: HelpUi }) {
 
 /** Each source as a small labelled block: readable on a phone, unlike a four-column table. */
 function DataSources({ rows, ui }: { rows: DataSource[]; ui: HelpUi }) {
+  const admin = useServerAdmin()
   return (
     <div className="space-y-2">
-      {rows.map((r) => (
+      {rows.filter((r) => admin || !isServerSetup(r.whereAdd)).map((r) => (
         <div key={r.source} className="rounded-md border border-border bg-surface-2/50 p-3 text-xs">
           <div className="mb-2 text-[13px] font-medium text-fg">{r.source}</div>
           <dl className="grid gap-x-3 gap-y-1.5 sm:grid-cols-[9rem_1fr]">

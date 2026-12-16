@@ -1,6 +1,7 @@
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select
@@ -116,6 +117,7 @@ OwnerMembership = Annotated[Membership, Depends(require_owner)]
 class PeriodParams:
     def __init__(
         self,
+        ws: WS,
         preset: Annotated[
             str, Query(pattern="^(today|7d|30d|this_month|last_month|1m|3m|6m|9m|12m|custom)$")
         ] = "30d",
@@ -123,10 +125,17 @@ class PeriodParams:
         end: date | None = None,
         granularity: Annotated[Granularity, Query()] = "day",
     ):
+        # "Today" is the workspace's reporting day; weeks start on its configured day.
         try:
-            self.period: Period = resolve_period(preset, start, end)
+            today = datetime.now(ZoneInfo(ws.timezone)).date()
+        except (ZoneInfoNotFoundError, ValueError):
+            today = None
+        week_start = 6 if ws.week_starts_on == "sunday" else 0
+        try:
+            p = resolve_period(preset, start, end, today)
         except PeriodError as e:
             raise HTTPException(422, str(e)) from e
+        self.period: Period = replace(p, week_start=week_start)
         self.preset = preset
         self.granularity: Granularity = granularity
 

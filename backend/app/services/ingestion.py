@@ -7,7 +7,9 @@ Revenue records are keyed by ``(workspace_id, transaction_ref)`` where
 integrations report the same transaction (RevenueCat re-reports App Store, Google Play
 and Stripe purchases), the first one stored wins and later copies are counted as
 ``duplicates_skipped``. Store-native providers are ingested before aggregators, so the
-store's own figures (with its exact commission) take precedence.
+store's own figures (with its exact commission) take precedence. A provider that reports a
+transaction it stored before updates that record (stores revise figures, and a corrected parser
+may reclassify a purchase as a subscription).
 
 Daily snapshot tables (subscriptions, ads, app analytics) are keyed by
 ``(application_id, provider, day)`` and are upserted, so re-syncing a day replaces it
@@ -18,7 +20,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import Integration, RevenueRecord, SyncRun
@@ -49,23 +51,41 @@ def ingest_revenue(
     if not rows:
         return stats
     refs = [r["transaction_ref"] for r in rows]
-    existing: set[str] = set()
+    existing: dict[str, tuple[int, str]] = {}
     for chunk_start in range(0, len(refs), 900):  # stay under SQLite's parameter limit
         chunk = refs[chunk_start : chunk_start + 900]
-        existing.update(
-            db.scalars(
-                select(RevenueRecord.transaction_ref).where(
-                    RevenueRecord.workspace_id == workspace_id, RevenueRecord.transaction_ref.in_(chunk)
-                )
+        for rid, ref, owner in db.execute(
+            select(RevenueRecord.id, RevenueRecord.transaction_ref, RevenueRecord.provider).where(
+                RevenueRecord.workspace_id == workspace_id, RevenueRecord.transaction_ref.in_(chunk)
             )
-        )
+        ):
+            existing[ref] = (rid, owner)
     to_insert = []
+    seen: set[str] = set()
     for r in rows:
         ref = r["transaction_ref"]
-        if ref in existing:
+        if ref in seen:
             stats.duplicates += 1
             continue
-        existing.add(ref)  # also guards against duplicates within the same batch
+        seen.add(ref)  # also guards against duplicates within the same batch
+        if ref in existing:
+            rid, owner = existing[ref]
+            if owner == provider and not is_demo:
+                db.execute(
+                    update(RevenueRecord)
+                    .where(RevenueRecord.id == rid)
+                    .values(
+                        application_id=r["application_id"],
+                        store=r["store"],
+                        kind=r["kind"],
+                        occurred_on=r["occurred_on"],
+                        amount_minor=r["amount_minor"],
+                        fee_minor=r["fee_minor"],
+                        currency=r["currency"],
+                    )
+                )
+            stats.duplicates += 1
+            continue
         to_insert.append({**r, "workspace_id": workspace_id, "provider": provider, "is_demo": is_demo})
     if to_insert:
         db.execute(RevenueRecord.__table__.insert(), to_insert)

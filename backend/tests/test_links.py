@@ -228,4 +228,5 @@ def test_integration_card_shows_revenue_per_app(client, http):  # noqa: F811
     assert set(by_name) == {"Alpha", "Beta"}
     assert out["currency"]
     assert by_name["Alpha"]["revenue_30d_minor"] > by_name["Beta"]["revenue_30d_minor"] > 0
+    assert by_name["Alpha"]["downloads_30d"] == 0  # AdMob reports no downloads
     client.post("/api/integrations/admob/disconnect")

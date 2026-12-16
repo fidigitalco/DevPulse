@@ -1,12 +1,22 @@
 """Pydantic models for the REST API. Money is always integer minor units + currency code."""
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, field_validator
 
 Platform = Literal["ios", "android", "web", "macos", "windows"]
 ConnectionStatus = Literal["demo", "connected", "not_connected", "error"]
+
+
+def iso_timestamp(d: datetime) -> str:
+    """Timestamps are stored as the server's naive local time; send them with their UTC offset so
+    browsers in other time zones do not read them as their own local time."""
+    return (d if d.tzinfo else d.astimezone()).isoformat()
+
+
+# A datetime that serializes with its offset ("2026-12-16T11:35:35+00:00").
+Timestamp = Annotated[datetime, PlainSerializer(iso_timestamp, return_type=str, when_used="json")]
 
 
 class ORM(BaseModel):
@@ -104,7 +114,7 @@ class FeaturesOut(BaseModel):
 class PlanOut(BaseModel):
     plan: str
     effective_plan: str
-    plan_until: datetime | None
+    plan_until: Timestamp | None
     features: list[str]
     pro_features: list[str]
     billing_configured: bool
@@ -165,13 +175,14 @@ class ApplicationOut(BaseModel):
     category: str
     bundle_id: str | None
     is_demo: bool
+    created_by: str | None = None  # provider whose sync created the application
     connection_status: ConnectionStatus
     revenue_30d_minor: int
     active_subscriptions: int
     users: int = 0  # app users the SDK reported (not deleted)
     active_users_30d: int = 0
     currency: str
-    created_at: datetime
+    created_at: Timestamp
 
 
 # ------------------------------------------------------------- integrations
@@ -184,8 +195,8 @@ class CredentialFieldOut(BaseModel):
 
 class SyncRunOut(ORM):
     id: int
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: Timestamp
+    finished_at: Timestamp | None
     status: str
     records_received: int
     records_inserted: int
@@ -203,6 +214,7 @@ class AppLinkOut(BaseModel):
     # What this provider reported for the linked application in the last 30 days.
     revenue_30d_minor: int = 0
     active_subscriptions: int = 0
+    downloads_30d: int = 0
 
 
 class IntegrationOut(BaseModel):
@@ -214,14 +226,14 @@ class IntegrationOut(BaseModel):
     status: ConnectionStatus
     live_supported: bool
     credential_fields: list[CredentialFieldOut]
-    last_synced_at: datetime | None
+    last_synced_at: Timestamp | None
     last_error: str | None
     last_sync: SyncRunOut | None
     has_credentials: bool = False
     # Non-secret credential values (IDs) so the form can show what is connected. Secrets are never returned.
     public_credentials: dict[str, str] = {}
     app_links: list[AppLinkOut] = []
-    next_sync_at: datetime | None = None
+    next_sync_at: Timestamp | None = None
     # AdMob: the server has a Google OAuth client, so the user can just "Sign in with Google".
     oauth_available: bool = False
     currency: str = "USD"
@@ -336,7 +348,8 @@ class NotificationOut(ORM):
     title: str
     body: str
     template: str | None = None
-    params: dict[str, str | int | float] | None = None
+    # Template parameters; for template "insight", the insight's InsightText (keys + raw values).
+    params: dict[str, Any] | None = None
     link: str | None
-    created_at: datetime
-    read_at: datetime | None
+    created_at: Timestamp
+    read_at: Timestamp | None

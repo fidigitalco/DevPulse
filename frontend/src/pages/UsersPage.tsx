@@ -80,7 +80,7 @@ function UsersContent() {
         />
         <StatTile label={t('users.new30')} value={formatNumber(s?.new_30d)} loading={!s} />
         <StatTile label={t('users.pro')} value={formatNumber(s?.pro)} tone="accent" loading={!s} />
-        <StatTile label={t('users.deleted')} value={formatNumber(s?.deleted)} tone="neg" loading={!s} />
+        <StatTile label={t('users.deleted')} value={formatNumber(s?.deleted)} tone={s?.deleted ? 'neg' : undefined} loading={!s} />
       </StatGrid>
 
       {stats.error && !s ? (
@@ -145,6 +145,7 @@ function UsersContent() {
                       value: b.users,
                       label: b.key ? `${flag(b.key)} ${countryName(b.key, lang.code)}` : unknown,
                     })),
+                    { limit: 12, otherLabel: t('users.otherCountries') },
                   )}
                 />
               </div>
@@ -175,7 +176,10 @@ function UsersContent() {
                     <BarList
                       showChange={false}
                       format={(v) => formatNumber(v)}
-                      items={toBreakdown(pv.versions.slice(0, 6).map((v) => ({ key: v.version, value: v.users, label: v.version || t('users.noVersion') })))}
+                      items={toBreakdown(
+                        pv.versions.map((v) => ({ key: v.version, value: v.users, label: v.version || t('users.noVersion') })),
+                        { limit: 6, otherLabel: t('users.otherVersions') },
+                      )}
                     />
                   </div>
                 ))}
@@ -234,7 +238,30 @@ function UsersContent() {
             ))}
           </div>
         ) : list.data.items.length === 0 ? (
-          <EmptyState icon={<Users className="h-4 w-4" />} title={t('users.emptyTitle')} description={t('users.emptyBody')} className="py-14" />
+          q || platform || premium || status !== 'all' ? (
+            <EmptyState
+              icon={<Users className="h-4 w-4" />}
+              title={t('users.noMatch')}
+              description={t('users.noMatchBody')}
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setQ('')
+                    setQuery('')
+                    setPlatform('')
+                    setPremium('')
+                    setStatus('all')
+                  }}
+                >
+                  {t('users.clearFilters')}
+                </Button>
+              }
+              className="py-14"
+            />
+          ) : (
+            <EmptyState icon={<Users className="h-4 w-4" />} title={t('users.emptyTitle')} description={t('users.emptyBody')} className="py-14" />
+          )
         ) : (
           <>
             <DataTable<AppUser>

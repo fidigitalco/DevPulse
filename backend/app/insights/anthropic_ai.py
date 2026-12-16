@@ -115,7 +115,7 @@ def summarize(ctx: InsightContext) -> dict:
             "cancellations": s.cancellations,
             "mrr_end": _major(s.mrr_end, cur),
             "monthly_churn_rate": churn_rate(s.cancellations, s.active_start, ctx.period.days),
-            "arpu_monthly": _major(arpu(r.total.subscription, s.avg_active, ctx.period.days) or 0, cur),
+            "arpu_monthly": _major(arpu(s) or 0, cur),
         }
 
     def ads(a):

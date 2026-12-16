@@ -50,7 +50,7 @@ Integrations page.
 | Churn rate (30-day) | Cancellations ÷ active subscriptions at the start of the period, scaled to 30 days |
 | MRR | Monthly recurring revenue at the end of the period |
 | ARR | MRR × 12 |
-| ARPU (monthly) | Subscription revenue ÷ average active subscriptions, scaled to 30 days |
+| ARPU (monthly) | Average MRR ÷ average active subscriptions (an annual plan counts a twelfth per month) |
 
 ## Advertising
 

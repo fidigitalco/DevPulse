@@ -19,6 +19,18 @@ import { formatNumber, formatPercent } from '@/lib/format'
 
 type Days = '7' | '30' | '90'
 
+/** Channels need this many new users before their conversion rate is called the best. */
+const MIN_SAMPLE = 10
+
+/** "google_play" → "Google Play" for channels without a translation. */
+function prettySource(s: string) {
+  return s
+    .split(/[_\-\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
 export default function SourcesPage() {
   const { t } = useT()
   return (
@@ -41,8 +53,13 @@ function SourcesContent() {
     if (res.data && window.location.hash === '#links') document.getElementById('links')?.scrollIntoView({ behavior: 'smooth' })
   }, [res.data])
   const d = res.data
-  const label = (s: string) => (s ? tx(`sources.name.${s}`, s) : t('sources.unknown'))
-  const best = d?.rows.filter((r) => r.users >= 5).sort((a, b) => (b.conversion ?? 0) - (a.conversion ?? 0))[0]
+  const label = (s: string) => (s ? tx(`sources.name.${s}`, prettySource(s)) : t('sources.unknown'))
+  // Known channels only; ties go to the larger channel, then the better converting one, then by name.
+  const known = d?.rows.filter((r) => r.source) ?? []
+  const top = [...known].sort((a, b) => b.users - a.users || (b.conversion ?? 0) - (a.conversion ?? 0) || a.source.localeCompare(b.source))[0]
+  const best = known
+    .filter((r) => r.users >= MIN_SAMPLE)
+    .sort((a, b) => (b.conversion ?? 0) - (a.conversion ?? 0) || b.users - a.users)[0]
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -64,11 +81,16 @@ function SourcesContent() {
           <StatGrid>
             <StatTile label={t('sources.newUsers')} value={formatNumber(d?.total)} loading={!d} />
             <StatTile label={t('sources.channels')} value={formatNumber(d?.rows.length)} loading={!d} />
-            <StatTile label={t('sources.top')} value={d?.rows[0] ? label(d.rows[0].source) : '—'} loading={!d} />
+            <StatTile
+              label={t('sources.top')}
+              value={top ? label(top.source) : '—'}
+              hint={top && t('sources.usersN', { n: formatNumber(top.users) })}
+              loading={!d}
+            />
             <StatTile
               label={t('sources.bestConversion')}
               value={best ? label(best.source) : '—'}
-              hint={best && formatPercent(best.conversion)}
+              hint={best ? t('sources.bestHint', { pct: formatPercent(best.conversion), n: formatNumber(best.users) }) : t('sources.bestMin', { n: MIN_SAMPLE })}
               tone="accent"
               loading={!d}
             />

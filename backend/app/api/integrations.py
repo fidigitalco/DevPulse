@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import DB, WS, CurrentUser, OwnerMembership, token_from_request
@@ -18,7 +18,15 @@ from app.integrations import REGISTRY, InvalidCredentials, ProviderError, get_ad
 from app.integrations.admob import SCOPE as ADMOB_SCOPE
 from app.integrations.admob import first_publisher_id
 from app.integrations.google_auth import TOKEN_URL
-from app.models import Application, AppLink, Integration, Notification, Workspace, WorkspaceMember
+from app.models import (
+    Application,
+    AppLink,
+    DailyAnalytics,
+    Integration,
+    Notification,
+    Workspace,
+    WorkspaceMember,
+)
 from app.periods import Period
 from app.repositories.metrics import Scope
 from app.schemas import AppLinkOut, AppLinkUpdate, ConnectBody, CredentialFieldOut, IntegrationOut, SyncRunOut
@@ -30,22 +38,35 @@ from app.services.demo_sync import run_demo_sync
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
 
-def _per_app(db, i: Integration, currency: str) -> tuple[dict[int, int], dict[int, int]]:
-    """Gross revenue (ad earnings for AdMob) and active subscriptions per application, last 30 days,
-    counting only this provider's records."""
+def _per_app(db, i: Integration, currency: str) -> tuple[dict[int, int], dict[int, int], dict[int, int]]:
+    """Gross revenue (ad earnings for AdMob), active subscriptions and downloads per application,
+    last 30 days, counting only this provider's records."""
     if not i.app_links or i.status not in ("connected", "error"):
-        return {}, {}
+        return {}, {}, {}
     p = Period(date.today() - timedelta(days=29), date.today())
     scope = Scope(workspace_id=i.workspace_id, providers=frozenset({i.provider}), currency=currency)
     revenue = {app_id: t.gross for app_id, t in load_revenue(db, scope, p).by_app.items()}
     subs = load_subscriptions(db, scope, Period(p.end, p.end)).by_app
-    return revenue, {app_id: int(v.get("active", 0)) for app_id, v in subs.items()}
+    downloads = db.execute(
+        select(DailyAnalytics.application_id, func.sum(DailyAnalytics.downloads))
+        .where(
+            DailyAnalytics.workspace_id == i.workspace_id,
+            DailyAnalytics.provider == i.provider,
+            DailyAnalytics.day >= p.start,
+        )
+        .group_by(DailyAnalytics.application_id)
+    ).all()
+    return (
+        revenue,
+        {app_id: int(v.get("active", 0)) for app_id, v in subs.items()},
+        {app_id: int(n or 0) for app_id, n in downloads},
+    )
 
 
 def _out(db, i: Integration) -> IntegrationOut:
     a = REGISTRY[i.provider]
     currency = db.get(Workspace, i.workspace_id).currency
-    revenue, subs = _per_app(db, i, currency)
+    revenue, subs, downloads = _per_app(db, i, currency)
     last = i.sync_runs[0] if i.sync_runs else None
     names = {}
     if i.app_links:
@@ -80,6 +101,7 @@ def _out(db, i: Integration) -> IntegrationOut:
                 application_name=names.get(link.application_id, ""),
                 revenue_30d_minor=revenue.get(link.application_id, 0),
                 active_subscriptions=subs.get(link.application_id, 0),
+                downloads_30d=downloads.get(link.application_id, 0),
             )
             for link in i.app_links
         ],
@@ -347,8 +369,6 @@ def relink(db: DB, owner: OwnerMembership, provider: str, link_id: int, body: Ap
     Owner only.
     """
     ws = owner.workspace
-    from app.models import AdMetric, DailyAnalytics, RevenueRecord, SubscriptionSnapshot
-
     i = _get(db, ws, provider)
     link = db.get(AppLink, link_id)
     target = db.get(Application, body.application_id)
@@ -356,24 +376,8 @@ def relink(db: DB, owner: OwnerMembership, provider: str, link_id: int, body: Ap
         raise HTTPException(404, "Link not found")
     if target is None or target.workspace_id != ws.id or target.is_demo:
         raise HTTPException(422, "Choose one of your own (non-demo) applications.")
-    old = link.application_id
-    if old != target.id:
-        others = db.scalar(
-            select(AppLink.id).where(
-                AppLink.integration_id == i.id, AppLink.application_id == old, AppLink.id != link.id
-            )
-        )
-        if others is None:
-            # The only provider app on that application: move its records too.
-            for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics):
-                rows = db.scalars(
-                    select(model).where(model.application_id == old, model.provider == provider)
-                ).all()
-                for r in rows:
-                    r.application_id = target.id
-            db.flush()
-        # Otherwise records stay where they are and new syncs use the new application.
-        link.application_id = target.id
+    if link.application_id != target.id:
+        live.move_link(db, i, link, target.id)
         try:
             db.commit()
         except IntegrityError as e:

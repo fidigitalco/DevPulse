@@ -13,6 +13,7 @@ The publisher ID is optional: it is read from the account the token belongs to. 
 stores the credentials encrypted and exchanges the refresh token for short-lived access tokens.
 """
 
+import logging
 from datetime import date, datetime
 
 import httpx
@@ -25,11 +26,14 @@ from app.integrations.base import (
     InvalidCredentials,
     NormalizedAdDay,
     ProviderAdapter,
+    ProviderError,
     raise_for_provider,
 )
 from app.integrations.google_auth import refresh_token_access
 
+log = logging.getLogger(__name__)
 API = "https://admob.googleapis.com/v1"
+PLATFORMS = {"IOS": "ios", "ANDROID": "android"}
 SCOPE = "https://www.googleapis.com/auth/admob.readonly"
 
 
@@ -120,7 +124,48 @@ class AdMobAdapter(ProviderAdapter):
             headers=self._headers(http, credentials),
         )
         raise_for_provider(resp, "AdMob")
-        return parse_report(resp.json())
+        result = parse_report(resp.json())
+        try:
+            apps = self._apps(http, credentials)
+        except (ProviderError, httpx.HTTPError, ValueError) as e:  # names from the report still work
+            log.info("AdMob app list unavailable: %s", e)
+            apps = {}
+        for ref in list(result.apps):
+            known = apps.get(ref.removeprefix("admob:"))
+            if known is not None:
+                result.apps[ref] = known
+        return result
+
+    def _apps(self, http: httpx.Client, credentials: dict[str, str]) -> dict[str, AppInfo]:
+        """AdMob app id -> name, platform and the store id it is linked to (package / Apple ID)."""
+        out: dict[str, AppInfo] = {}
+        headers = self._headers(http, credentials)
+        page = None
+        while True:
+            params = {"pageSize": 1000, **({"pageToken": page} if page else {})}
+            resp = http.get(
+                f"{API}/accounts/{credentials['publisher_id']}/apps", params=params, headers=headers
+            )
+            raise_for_provider(resp, "AdMob")
+            body = resp.json()
+            for a in body.get("apps", []):
+                linked = a.get("linkedAppInfo") or {}
+                name = (
+                    linked.get("displayName")
+                    or (a.get("manualAppInfo") or {}).get("displayName")
+                    or a["appId"]
+                )
+                platform = PLATFORMS.get(a.get("platform", ""))
+                store_id = linked.get("appStoreId")
+                out[a["appId"]] = AppInfo(
+                    name,
+                    (platform,) if platform else (),
+                    store_id if platform == "android" else None,
+                    (store_id,) if store_id else (),
+                )
+            page = body.get("nextPageToken")
+            if not page:
+                return out
 
 
 def parse_report(items: list[dict]) -> FetchResult:

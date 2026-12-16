@@ -47,6 +47,25 @@ more than 600 requests a minute for the application. CORS is open, so web apps c
 
 `ts` is an ISO-8601 time; without it the server's time is used.
 
+### Premium and free trials
+
+Send `premium.until` (when access ends) whenever there is one. DevPulse stops counting the user as
+premium at that moment by itself, even if the app is never opened again. Without `until` the user
+stays premium until the app sends `premium.active: false`.
+
+A 3-day free trial: `{"active": true, "source": "trial", "until": "<now + 3 days>"}` (in the
+JavaScript SDK: `DevPulse.trial(3)`). If the trial turns into a paid subscription, send
+`source: "store"` with the subscription's renewal or expiry date; if it is cancelled, nothing else
+is needed.
+
+### Where users came from (Android install referrer)
+
+DevPulse tracked links (`/go/<slug>`) send Android users to Google Play with
+`utm_source`/`utm_campaign` in the install referrer. Read it on first launch with
+`com.android.installreferrer` and send it as `source`/`campaign` in the first `/identify`
+(JavaScript SDK: `setInstallReferrer(referrer)` before `identify()`). Without it DevPulse matches
+the click to the new user by network for 48 hours, which misses users who switch networks.
+
 ## Examples
 
 ### Kotlin (Android, OkHttp)

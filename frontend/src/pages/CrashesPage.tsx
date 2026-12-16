@@ -58,7 +58,7 @@ function CrashesContent() {
   return (
     <div className="space-y-4">
       <StatGrid>
-        <StatTile label={t('crashes.open')} value={formatNumber(d?.open)} tone="neg" loading={!d} />
+        <StatTile label={t('crashes.open')} value={formatNumber(d?.open)} tone={d?.open ? 'neg' : undefined} loading={!d} />
         <StatTile label={t('crashes.resolved')} value={formatNumber(d?.resolved)} tone="pos" loading={!d} />
         <StatTile label={t('crashes.last30')} value={formatNumber(d?.crashes_30d)} loading={!d} />
         <StatTile

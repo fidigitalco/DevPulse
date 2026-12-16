@@ -4,7 +4,7 @@ A period is inclusive on both ends. The comparison period is the window of equal
 length that ends the day before the current period starts.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Literal
 
@@ -16,6 +16,8 @@ Granularity = Literal["day", "week", "month"]
 class Period:
     start: date
     end: date
+    # First day of a week bucket: 0 = Monday (ISO), 6 = Sunday. The workspace setting.
+    week_start: int = field(default=0, compare=False)
 
     @property
     def days(self) -> int:
@@ -23,7 +25,7 @@ class Period:
 
     def previous(self) -> "Period":
         prev_end = self.start - timedelta(days=1)
-        return Period(prev_end - timedelta(days=self.days - 1), prev_end)
+        return replace(self, start=prev_end - timedelta(days=self.days - 1), end=prev_end)
 
 
 class PeriodError(ValueError):
@@ -62,6 +64,10 @@ def resolve_period(preset: str, start: date | None, end: date | None, today: dat
     if preset == "custom":
         if not start or not end:
             raise PeriodError("Custom range requires both start and end dates.")
+        if start > today:
+            raise PeriodError("The range cannot start in the future.")
+        # Days after today have no data yet; counting them as zero would invent a drop.
+        end = min(end, today)
         if start > end:
             raise PeriodError("Start date must be on or before end date.")
         if (end - start).days + 1 > MAX_RANGE_DAYS:
@@ -70,11 +76,11 @@ def resolve_period(preset: str, start: date | None, end: date | None, today: dat
     raise PeriodError(f"Unknown period preset: {preset}")
 
 
-def bucket_start(d: date, granularity: Granularity) -> date:
+def bucket_start(d: date, granularity: Granularity, week_start: int = 0) -> date:
     if granularity == "day":
         return d
     if granularity == "week":
-        return d - timedelta(days=d.weekday())  # ISO week, Monday start
+        return d - timedelta(days=(d.weekday() - week_start) % 7)
     return d.replace(day=1)
 
 
@@ -83,7 +89,7 @@ def iter_buckets(period: Period, granularity: Granularity) -> list[date]:
     seen: list[date] = []
     d = period.start
     while d <= period.end:
-        b = bucket_start(d, granularity)
+        b = bucket_start(d, granularity, period.week_start)
         if not seen or seen[-1] != b:
             seen.append(b)
         d += timedelta(days=1)

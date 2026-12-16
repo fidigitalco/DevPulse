@@ -1,6 +1,6 @@
 import { Check, Copy, KeyRound, RotateCw } from 'lucide-react'
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -58,6 +58,11 @@ export function SdkCard({ appId, isDemo }: { appId: number; isDemo: boolean }) {
   const [rotate, setRotate] = useState(false)
   const [saJson, setSaJson] = useState('')
   const [saving, setSaving] = useState(false)
+  const { hash } = useLocation()
+  // Links such as "Set up the SDK" open the application at #sdk: bring this card into view.
+  useEffect(() => {
+    if (hash === '#sdk') document.getElementById('sdk')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [hash])
   const sdk = useApi(() => api.sdk(appId), [appId, tick])
   const s = sdk.data
   const base = window.location.origin
@@ -69,7 +74,7 @@ export function SdkCard({ appId, isDemo }: { appId: number; isDemo: boolean }) {
   }
 
   return (
-    <Card>
+    <Card id="sdk" className="scroll-mt-20">
       <CardHeader
         title={t('sdk.title')}
         description={t('sdk.desc')}

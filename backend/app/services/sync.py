@@ -13,13 +13,14 @@ days before the previous sync, because stores revise recent days.
 """
 
 import logging
+import re
 import threading
 from collections import defaultdict
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,7 @@ from app.models import (
     AdMetric,
     Application,
     AppLink,
+    AppUser,
     DailyAnalytics,
     Integration,
     IntegrationCredential,
@@ -53,6 +55,13 @@ DAILY_FIELDS = (
     "page_views",
     "redownloads",
 )
+# Platforms of an application created by a provider that does not name them per app.
+PROVIDER_PLATFORMS = {
+    "app_store_connect": ("ios",),
+    "google_play_console": ("android",),
+    "admob": ("ios", "android"),
+    "stripe": ("web",),
+}
 PALETTE = ["#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0ea5e9", "#8b5cf6", "#ef4444", "#14b8a6"]
 
 
@@ -122,6 +131,74 @@ def disconnect(db: Session, integration: Integration) -> None:
 
 
 # ------------------------------------------------------------------- app links
+def _name_tokens(name: str) -> frozenset[str]:
+    """Lower-case words of a name, splitting camelCase.
+
+    "Cash Sort: Money Sort Puzzle" -> {cash, sort, money, puzzle}; "CashSortPuzzle" -> {cash, sort, puzzle}.
+    """
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name or "")
+    return frozenset(t for t in re.split(r"[^0-9a-z]+", spaced.lower()) if t)
+
+
+def _same_name(a: str, b: str) -> bool:
+    ta, tb = _name_tokens(a), _name_tokens(b)
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    small, big = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    return len(small) >= 2 and small <= big
+
+
+def _ids(info: AppInfo) -> set[str]:
+    return {x for x in (info.bundle_id, *info.store_ids) if x}
+
+
+def find_matching_app(
+    db: Session, workspace_id: int, info: AppInfo, exclude: int | None = None
+) -> Application | None:
+    """An existing (non-demo) application that is the same app: store ids first, then the name.
+
+    A name only matches when exactly one application has it (ignoring case, punctuation and
+    extra words such as "Cash Sort: Money Sort Puzzle" ↔ "CashSortPuzzle")."""
+    apps = [
+        a
+        for a in db.scalars(
+            select(Application).where(
+                Application.workspace_id == workspace_id, Application.is_demo.is_(False)
+            )
+        )
+        if a.id != exclude
+    ]
+    ids = _ids(info)
+    if ids:
+        for a in apps:
+            if ids & {x for x in (a.bundle_id, *(a.store_ids or [])) if x}:
+                return a
+    exact = [a for a in apps if a.name.strip().lower() == info.name[:80].strip().lower()]
+    if len(exact) == 1:
+        return exact[0]
+    similar = [a for a in apps if _same_name(a.name, info.name)]
+    return similar[0] if len(similar) == 1 else None
+
+
+def _remember_ids(app: Application, info: AppInfo) -> None:
+    """Keep the store ids and platforms a provider reports on the application it is linked to."""
+    if info.bundle_id and not app.bundle_id:
+        app.bundle_id = info.bundle_id
+    known = list(app.store_ids or [])
+    extra = [x for x in _ids(info) if x not in known and x != app.bundle_id]
+    if extra:
+        app.store_ids = known + extra
+    platforms = list(app.platforms or [])
+    if info.platforms:
+        if app.created_by and platforms == ["web"]:
+            platforms = []  # placeholder given when the creating provider named no platform
+        platforms += [p for p in info.platforms if p not in platforms]
+        if platforms != app.platforms:
+            app.platforms = platforms
+
+
 def _resolve_app(
     db: Session, integration: Integration, ref: str, info: AppInfo, cache: dict[str, int]
 ) -> int:
@@ -141,28 +218,67 @@ def _resolve_app(
             )
             if link is None:
                 raise
+    else:
+        _merge_duplicate(db, integration, link, info)
+    app = db.get(Application, link.application_id)
+    if app is not None:
+        _remember_ids(app, info)
     cache[ref] = link.application_id
     return link.application_id
 
 
+def _merge_duplicate(db: Session, integration: Integration, link: AppLink, info: AppInfo) -> None:
+    """Fold an application this provider created earlier into the existing app it duplicates.
+
+    Only applications created by this provider's sync, fed by this link alone and without SDK
+    users are merged, so nothing the user set up by hand is touched."""
+    app = db.get(Application, link.application_id)
+    if app is None or app.created_by != integration.provider:
+        return
+    other_links = db.scalar(
+        select(func.count())
+        .select_from(AppLink)
+        .where(AppLink.application_id == app.id, AppLink.id != link.id)
+    )
+    users = db.scalar(select(func.count()).select_from(AppUser).where(AppUser.application_id == app.id))
+    if other_links or users:
+        return
+    target = find_matching_app(db, integration.workspace_id, info, exclude=app.id)
+    if target is None:
+        return
+    try:
+        with db.begin_nested():
+            move_link(db, integration, link, target.id)
+            db.flush()
+            db.delete(app)
+            db.flush()
+    except IntegrityError:
+        log.warning("could not merge application %s into %s", app.id, target.id)
+
+
+def move_link(db: Session, integration: Integration, link: AppLink, target_id: int) -> None:
+    """Attach a provider app to another application. When it was the only provider app on its old
+    application, its records move too; otherwise they stay and new syncs use the new application."""
+    old = link.application_id
+    if old == target_id:
+        return
+    others = db.scalar(
+        select(AppLink.id).where(
+            AppLink.integration_id == integration.id, AppLink.application_id == old, AppLink.id != link.id
+        )
+    )
+    if others is None:
+        for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics):
+            db.execute(
+                update(model)
+                .where(model.application_id == old, model.provider == integration.provider)
+                .values(application_id=target_id)
+            )
+    link.application_id = target_id
+
+
 def _create_link(db: Session, integration: Integration, ref: str, info: AppInfo) -> AppLink:
-    app = None
-    if info.bundle_id:
-        app = db.scalar(
-            select(Application).where(
-                Application.workspace_id == integration.workspace_id,
-                Application.bundle_id == info.bundle_id,
-                Application.is_demo.is_(False),
-            )
-        )
-    if app is None:
-        app = db.scalar(
-            select(Application).where(
-                Application.workspace_id == integration.workspace_id,
-                Application.name == info.name[:80],
-                Application.is_demo.is_(False),
-            )
-        )
+    app = find_matching_app(db, integration.workspace_id, info)
     if app is None:
         count = len(
             db.scalars(
@@ -174,9 +290,11 @@ def _create_link(db: Session, integration: Integration, ref: str, info: AppInfo)
             name=info.name[:80] or ref,
             icon="box",
             color=PALETTE[count % len(PALETTE)],
-            platforms=list(info.platforms) or ["web"],
+            platforms=list(info.platforms) or list(PROVIDER_PLATFORMS.get(integration.provider, ("web",))),
             category="Uncategorized",
             bundle_id=info.bundle_id,
+            store_ids=[x for x in info.store_ids if x != info.bundle_id],
+            created_by=integration.provider,
             is_demo=False,
         )
         db.add(app)
@@ -316,7 +434,7 @@ def write_result(db: Session, integration: Integration, result: FetchResult) -> 
 def sync_window(integration: Integration, today: date | None = None) -> tuple[date, date]:
     today = today or date.today()
     last_ok = next((r for r in integration.sync_runs if r.status == "succeeded" and not r.is_demo), None)
-    if last_ok is None:
+    if last_ok is None or integration.backfill_requested:
         return today - timedelta(days=get_settings().initial_backfill_days - 1), today
     return min(last_ok.started_at.date(), today) - timedelta(days=REVISION_DAYS), today
 
@@ -371,6 +489,7 @@ def _run_live_sync(db: Session, integration: Integration, http: httpx.Client | N
         )
         integration.status = "connected"
         integration.last_error = None
+        integration.backfill_requested = False
         integration.last_synced_at = datetime.now()
     except (ProviderError, SyncError, CredentialDecryptError) as e:
         db.rollback()

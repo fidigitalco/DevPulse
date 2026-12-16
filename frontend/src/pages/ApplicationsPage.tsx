@@ -22,6 +22,15 @@ import { PLATFORMS } from '@/lib/catalog'
 import { formatMoney, formatNumber } from '@/lib/format'
 import type { Application } from '@/lib/types'
 
+const PROVIDER_NAMES: Record<string, string> = {
+  app_store_connect: 'App Store',
+  google_play_console: 'Google Play',
+  admob: 'AdMob',
+  revenuecat: 'RevenueCat',
+  stripe: 'Stripe',
+}
+const providerName = (p: string) => PROVIDER_NAMES[p] ?? p
+
 export default function ApplicationsPage() {
   const { apps, appsError, invalidate } = useWorkspace()
   const { setAppId } = useFilters()
@@ -131,21 +140,30 @@ export default function ApplicationsPage() {
                       >
                         {a.name}
                       </Link>
-                      <span className="block truncate text-xs text-subtle">{a.bundle_id ?? tx(`category.${a.category}`, a.category)}</span>
+                      {/* The category has its own column on wide screens; repeat it here only below that. */}
+                      {a.bundle_id ? (
+                        <span className="block truncate text-xs text-subtle">{a.bundle_id}</span>
+                      ) : (
+                        <span className="block truncate text-xs text-subtle xl:hidden">{tx(`category.${a.category}`, a.category)}</span>
+                      )}
                     </span>
                   </span>
                 ),
               },
               { key: 'platform', header: t('col.platforms'), hideBelow: 'md', cell: (a) => <PlatformTags platforms={a.platforms} /> },
-              { key: 'category', header: t('col.category'), hideBelow: 'lg', cell: (a) => <span className="text-muted">{tx(`category.${a.category}`, a.category)}</span> },
+              { key: 'category', header: t('col.category'), hideBelow: 'xl', cell: (a) => <span className="text-muted">{tx(`category.${a.category}`, a.category)}</span> },
               {
                 key: 'status',
                 header: t('col.connection'),
-                hideBelow: 'sm',
+                hideBelow: 'md',
                 cell: (a) => (
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge status={a.connection_status} />
-                    {!a.is_demo && <Badge>{t('apps.userAdded')}</Badge>}
+                    {!a.is_demo && (
+                      <Badge>
+                        {a.created_by ? t('apps.fromSync', { provider: providerName(a.created_by) }) : t('apps.userAdded')}
+                      </Badge>
+                    )}
                   </span>
                 ),
               },

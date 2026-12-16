@@ -16,6 +16,7 @@ from app.models import (
     AppEvent,
     Application,
     AppUser,
+    AppUserDay,
     CrashEvent,
     CrashGroup,
     Feedback,
@@ -138,7 +139,9 @@ def list_users(
     }
 
 
-def _buckets(db, base, column, now, limit: int = 12) -> list[dict]:
+def _buckets(db, base, column, now, limit: int | None = None) -> list[dict]:
+    """Users per value of ``column``. Without a limit the buckets add up to all users; the UI folds
+    the long tail into an "other" row so shares stay of the same total."""
     cutoff = now - timedelta(days=ACTIVE_DAYS)
     rows = db.execute(
         select(
@@ -152,6 +155,13 @@ def _buckets(db, base, column, now, limit: int = 12) -> list[dict]:
         .order_by(func.count().desc())
         .limit(limit)
     ).all()
+    merged: dict[str, list[int]] = {}
+    for k, n, a, p in rows:  # NULL, "" and "unknown" are the same "unknown" bucket
+        m = merged.setdefault("" if k in (None, "", "unknown") else k, [0, 0, 0])
+        m[0] += n
+        m[1] += int(a or 0)
+        m[2] += int(p or 0)
+    rows = sorted(((k, *v) for k, v in merged.items()), key=lambda r: -r[1])
     return [{"key": k or "", "users": n, "active": int(a or 0), "pro": int(p or 0)} for k, n, a, p in rows]
 
 
@@ -172,16 +182,7 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
             .group_by(func.date(AppUser.first_seen_at))
         ).all()
     )
-    dau = _by_day(
-        db.execute(
-            select(func.date(AppEvent.occurred_at), func.count(distinct(AppEvent.app_user_id)))
-            .where(
-                _app_filter(db, ws, app_id, AppEvent.application_id),
-                AppEvent.occurred_at >= datetime.combine(start, datetime.min.time()),
-            )
-            .group_by(func.date(AppEvent.occurred_at))
-        ).all()
-    )
+    dau = _daily_active(db, ws, app_id, datetime.combine(start, datetime.min.time()))
     days = [start + timedelta(days=i) for i in range(30)]
     versions: dict[str, dict[str, int]] = {}
     for plat, ver, n in db.execute(
@@ -189,7 +190,9 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
         .where(base)
         .group_by(AppUser.platform, AppUser.app_version)
     ):
-        versions.setdefault(plat or "unknown", {})[ver or ""] = n
+        # NULL and "" land in the same bucket: add, do not overwrite.
+        bucket = versions.setdefault(plat or "unknown", {})
+        bucket[ver or ""] = bucket.get(ver or "", 0) + n
     return {
         "total": count(base),
         "active": count(base, AppUser.last_seen_at >= now - timedelta(days=ACTIVE_DAYS)),
@@ -199,7 +202,7 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
         "deleted": count(in_app, AppUser.deleted_at.is_not(None)),
         "active_window_days": ACTIVE_DAYS,
         "platform": _buckets(db, base, AppUser.platform, now),
-        "country": _buckets(db, base, AppUser.country, now, 15),
+        "country": _buckets(db, base, AppUser.country, now),
         "provider": _buckets(db, base, AppUser.auth_provider, now),
         "versions": [
             {
@@ -218,6 +221,33 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
             for d in days
         ],
     }
+
+
+def _daily_active(db, ws, app_id, since: datetime) -> dict[str, int]:
+    """Distinct active users per day: SDK activity days, events, and each user's first and last
+    seen day (so days before activity days were recorded are not empty)."""
+    in_app = _app_filter(db, ws, app_id, AppUser.application_id)
+    pairs: set[tuple[str, int]] = set()
+    queries = (
+        select(func.date(AppUserDay.day), AppUserDay.app_user_id).where(
+            _app_filter(db, ws, app_id, AppUserDay.application_id), AppUserDay.day >= since.date()
+        ),
+        select(func.date(AppEvent.occurred_at), AppEvent.app_user_id)
+        .where(
+            _app_filter(db, ws, app_id, AppEvent.application_id),
+            AppEvent.occurred_at >= since,
+            AppEvent.app_user_id.is_not(None),
+        )
+        .distinct(),
+        select(func.date(AppUser.first_seen_at), AppUser.id).where(in_app, AppUser.first_seen_at >= since),
+        select(func.date(AppUser.last_seen_at), AppUser.id).where(in_app, AppUser.last_seen_at >= since),
+    )
+    for q in queries:
+        pairs.update((str(d), uid) for d, uid in db.execute(q).all())
+    out: dict[str, int] = {}
+    for d, _uid in pairs:
+        out[d] = out.get(d, 0) + 1
+    return out
 
 
 def _by_day(rows) -> dict[str, int]:
@@ -357,6 +387,9 @@ def premium(db: DB, ws: require_feature("premium"), app_id: AppId = None):
 
 
 # ----------------------------------------------------------------------------------- sources
+UNKNOWN_SOURCES = {"", "unknown", "(not set)", "not set", "none", "null", "(none)"}
+
+
 @router.get("/audience/sources")
 def sources(
     db: DB,
@@ -368,31 +401,65 @@ def sources(
     since = now - timedelta(days=days)
     in_app = _app_filter(db, ws, app_id, AppUser.application_id)
     cohort = and_(in_app, AppUser.first_seen_at >= since)
+    # Distinct active days per user; the first and last seen days count even before days were recorded.
+    active_days = (
+        select(AppUserDay.app_user_id, func.count().label("n")).group_by(AppUserDay.app_user_id).subquery()
+    )
     rows = db.execute(
         select(
             AppUser.source,
             func.count(),
             func.sum(case((AppUser.last_seen_at >= now - timedelta(days=ACTIVE_DAYS), 1), else_=0)),
             func.sum(case((_premium_clause(now), 1), else_=0)),
-            func.sum(case((AppUser.sessions > 1, 1), else_=0)),
-            func.avg(AppUser.sessions),
+            func.sum(
+                case(
+                    (
+                        or_(
+                            AppUser.sessions > 1,
+                            func.coalesce(active_days.c.n, 1) > 1,
+                            func.date(AppUser.last_seen_at) > func.date(AppUser.first_seen_at),
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            # Apps that never send session_start: one session per active day.
+            func.avg(
+                case(
+                    (AppUser.sessions > 0, AppUser.sessions),
+                    else_=func.coalesce(active_days.c.n, 1),
+                )
+            ),
         )
+        .outerjoin(active_days, active_days.c.app_user_id == AppUser.id)
         .where(cohort)
         .group_by(AppUser.source)
         .order_by(func.count().desc())
     ).all()
-    out = []
+    # "", NULL, "unknown", "(not set)" … are one "unknown" channel.
+    merged: dict[str, list[float]] = {}
     for src, n, active, pro, returning, avg_sessions in rows:
+        key = "" if (src or "").strip().lower() in UNKNOWN_SOURCES else src
+        m = merged.setdefault(key, [0, 0, 0, 0, 0.0])
+        m[0] += n
+        m[1] += int(active or 0)
+        m[2] += int(pro or 0)
+        m[3] += int(returning or 0)
+        m[4] += float(avg_sessions or 0) * n
+    out = []
+    for src, (n, active, pro, returning, session_sum) in sorted(merged.items(), key=lambda kv: -kv[1][0]):
+        n = int(n)
         out.append(
             {
-                "source": src or "",
+                "source": src,
                 "users": n,
-                "active": int(active or 0),
-                "premium": int(pro or 0),
-                "returning": int(returning or 0),
-                "conversion": int(pro or 0) / n if n else None,
-                "retention": int(active or 0) / n if n else None,
-                "avg_sessions": round(float(avg_sessions or 0), 1),
+                "active": int(active),
+                "premium": int(pro),
+                "returning": int(returning),
+                "conversion": pro / n if n else None,
+                "retention": active / n if n else None,
+                "avg_sessions": round(session_sum / n, 1) if n else 0.0,
             }
         )
     campaigns = db.execute(
