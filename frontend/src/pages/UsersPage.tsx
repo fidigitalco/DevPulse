@@ -2,6 +2,8 @@ import { ChevronLeft, ChevronRight, Search, Trash2, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { PlatformIcon, PremiumBadge } from '@/components/audience/labels'
 import { ProGate } from '@/components/audience/ProGate'
+import { AppProfileSection } from '@/components/audience/AppProfileSection'
+import { UserAdminActions } from '@/components/audience/UserAdminActions'
 import { StatGrid, StatTile } from '@/components/audience/StatTile'
 import { BarList } from '@/components/charts/BarList'
 import { Legend, TrendChart } from '@/components/charts/TrendChart'
@@ -37,7 +39,7 @@ export default function UsersPage() {
   )
 }
 
-type Status = 'all' | 'active' | 'inactive'
+type Status = 'all' | 'active' | 'inactive' | 'blocked'
 
 function UsersContent() {
   const { appId } = useFilters()
@@ -80,6 +82,7 @@ function UsersContent() {
         />
         <StatTile label={t('users.new30')} value={formatNumber(s?.new_30d)} loading={!s} />
         <StatTile label={t('users.pro')} value={formatNumber(s?.pro)} tone="accent" loading={!s} />
+        <StatTile label={t('users.blocked')} value={formatNumber(s?.blocked)} tone={s?.blocked ? 'neg' : undefined} loading={!s} />
         <StatTile label={t('users.deleted')} value={formatNumber(s?.deleted)} tone={s?.deleted ? 'neg' : undefined} loading={!s} />
       </StatGrid>
 
@@ -225,6 +228,7 @@ function UsersContent() {
               { value: 'all', label: t('users.statusAll') },
               { value: 'active', label: t('users.statusActive') },
               { value: 'inactive', label: t('users.statusInactive') },
+              { value: 'blocked', label: t('users.statusBlocked') },
             ]}
           />
           {list.data && <span className="ms-auto text-xs text-subtle">{t('users.count', { n: formatNumber(list.data.total) })}</span>}
@@ -278,6 +282,7 @@ function UsersContent() {
                       <div className="flex items-center gap-1.5 font-medium text-fg">
                         <span className="max-w-[14rem] truncate">{u.name || u.email || u.external_id}</span>
                         {u.premium && <PremiumBadge source={u.premium_source} label={t(`users.premium.${u.premium_source || 'store'}`)} />}
+                        {u.blocked && <Badge tone="neg">{t('users.statusBlocked')}</Badge>}
                       </div>
                       <div className="max-w-[16rem] truncate text-2xs text-subtle">{u.email || u.external_id}</div>
                     </div>
@@ -352,6 +357,19 @@ function UsersContent() {
                 { key: 'when', header: t('users.colDeleted'), cell: (d) => formatDateTime(d.deleted_at) },
                 { key: 'reason', header: t('users.colReason'), cell: (d) => t(`users.reason.${d.reason || 'none'}` as 'users.reason.none') },
                 { key: 'platform', header: t('users.colPlatform'), hideBelow: 'md', cell: (d) => platformLabel(d.platform, unknown) },
+                {
+                  key: 'by',
+                  header: t('users.colDeletedBy'),
+                  cell: (d) =>
+                    d.deleted_source === 'admin' ? (
+                      <Badge tone="neg">{d.deleted_by || t('users.deletedByAdmin')}</Badge>
+                    ) : d.deleted_source === 'merge' ? (
+                      <Badge tone="info">{t('users.deletedByMerge')}</Badge>
+                    ) : (
+                      <Badge>{t('users.deletedBySelf')}</Badge>
+                    ),
+                },
+                { key: 'via', header: t('users.colVia'), hideBelow: 'lg', cell: (d) => (d.via ? tx(`users.via.${d.via}`, d.via) : '—') },
                 { key: 'pro', header: t('users.colWasPro'), hideBelow: 'md', cell: (d) => (d.was_premium ? <Badge tone="accent">Pro</Badge> : '—') },
               ]}
             />
@@ -370,6 +388,11 @@ function UserDrawer({ id, onClose, onErased }: { id: number | null; onClose: () 
   const [confirm, setConfirm] = useState(false)
   const profile = useApi(() => (id ? api.audienceUser(id) : Promise.resolve(undefined)), [id])
   const u = id ? profile.data : undefined
+  // The app's own view of the account, live from its admin connector (when it has one).
+  const live = useApi(
+    () => (id && u?.id === id && u.actions_available ? api.appProfile(id) : Promise.resolve(undefined)),
+    [id, u?.id, u?.actions_available, u?.blocked, u?.premium, u?.premium_until],
+  )
   const unknown = t('users.unknown')
   const row = (label: string, value: ReactNode) => (
     <div className="flex justify-between gap-4 py-1.5 text-[13px]">
@@ -390,6 +413,11 @@ function UserDrawer({ id, onClose, onErased }: { id: number | null; onClose: () 
             <div className="flex flex-wrap gap-1.5">
               {u.premium && <PremiumBadge source={u.premium_source} label={t(`users.premium.${u.premium_source || 'store'}`)} />}
               <Badge tone={u.active ? 'pos' : 'neutral'}>{u.active ? t('users.statusActive') : t('users.statusInactive')}</Badge>
+              {u.blocked ? (
+                <Badge tone="neg">{t('users.statusBlocked')}</Badge>
+              ) : (
+                !u.is_demo && <Badge tone="pos">{t('users.accountOpen')}</Badge>
+              )}
               {u.is_demo && <Badge tone="warn">{t('demo.badge')}</Badge>}
             </div>
             <div className="grid gap-x-8 sm:grid-cols-2">
@@ -470,8 +498,22 @@ function UserDrawer({ id, onClose, onErased }: { id: number | null; onClose: () 
                 </pre>
               </section>
             )}
-            <div className="flex justify-end border-t border-border pt-4">
-              <Button variant="danger" size="sm" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setConfirm(true)}>
+            <AppProfileSection data={live.data} loading={live.loading} />
+            <UserAdminActions
+              user={u}
+              live={live.data?.profile}
+              onChanged={() => {
+                profile.reload()
+                onErased()
+              }}
+              onDeleted={() => {
+                onClose()
+                onErased()
+              }}
+            />
+            <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
+              <span className="text-2xs text-subtle">{t('users.eraseHint')}</span>
+              <Button size="sm" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setConfirm(true)}>
                 {t('users.erase')}
               </Button>
             </div>

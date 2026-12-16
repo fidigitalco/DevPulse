@@ -93,6 +93,8 @@ export interface Application {
   is_demo: boolean
   /** Provider whose sync created the application; null when added by the user. */
   created_by: string | null
+  /** The SDK in this app has sent at least one user; without it the audience pages stay empty. */
+  sdk_connected: boolean
   connection_status: ConnectionStatus
   revenue_30d_minor: number
   active_subscriptions: number
@@ -287,6 +289,8 @@ export interface AppUser {
   premium: boolean
   premium_source: '' | 'store' | 'grant' | 'trial'
   premium_until: string | null
+  /** Blocked in the app: cannot sign in. */
+  blocked: boolean
   sessions: number
   first_seen_at: string
   last_seen_at: string
@@ -302,6 +306,41 @@ export interface AppUserProfile extends AppUser {
   crashes: { group_id: number; title: string; app_version: string; at: string }[]
   feedback: { id: number; category: string; message: string; at: string }[]
   push_devices: number
+  /** The app's backend accepts actions from DevPulse (block, delete, Pro, notify). */
+  actions_available: boolean
+}
+
+export type UserActionName = 'block' | 'unblock' | 'delete' | 'grant_premium' | 'revoke_premium' | 'notify'
+
+/** A label from the app: plain text, or one text per language code. */
+export type AppLabel = string | Record<string, string>
+
+/** GET /api/audience/users/{id}/app-profile: the account as the app's own admin sees it. */
+export interface AppProfileResponse {
+  available: boolean
+  error?: string
+  profile?: AppProfile
+}
+
+export interface AppProfile {
+  blocked?: boolean
+  staff?: boolean
+  stats?: { key: string; label: AppLabel; value: number }[]
+  fields?: { label: AppLabel; value: string; kind?: 'country' | 'code' | string }[]
+  sessions?: { platform: string; active: boolean; last_seen: string; count: number }[]
+  devices?: { platform: string; active: boolean; first_seen?: string; last_seen: string; count: number }[]
+  storage?: { total_bytes: number; files: number; parts: { label: AppLabel; bytes: number }[] }
+  breakdown?: { title: AppLabel; note?: AppLabel; items: { label: string; value: number }[] }
+  security?: { at: string; message: string }[]
+  grant?: { active: boolean; until: string | null; store_active: boolean }
+  actions?: { premium?: boolean; block?: boolean; delete?: boolean; message?: boolean }
+}
+
+export interface AppActionsSetup {
+  url: string
+  configured: boolean
+  /** Only right after it was created or rotated. */
+  secret?: string
 }
 
 export interface Page<T> {
@@ -326,6 +365,7 @@ export interface AudienceStats {
   new_30d: number
   pro: number
   deleted: number
+  blocked: number
   active_window_days: number
   platform: AudienceBucket[]
   country: AudienceBucket[]
@@ -338,6 +378,9 @@ export interface DeletedUsers {
   total: number
   last_30_days: number
   by_reason: Record<string, number>
+  /** self | admin | merge */
+  by_source: Record<string, number>
+  by_admin: { name: string; count: number }[]
   items: {
     id: number
     application: string
@@ -348,6 +391,10 @@ export interface DeletedUsers {
     note: string
     was_premium: boolean
     source: string
+    deleted_source: 'self' | 'admin' | 'merge'
+    /** ios | android | web | page | admin | devpulse | '' */
+    via: string
+    deleted_by: string
   }[]
 }
 

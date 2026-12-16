@@ -177,6 +177,17 @@ export default function ApplicationsPage() {
                       {formatNumber(a.users)}
                       <span className="block text-xs text-subtle">{t('apps.usersActive', { n: formatNumber(a.active_users_30d) })}</span>
                     </span>
+                  ) : !a.is_demo && !a.sdk_connected ? (
+                    // Users only come from the SDK inside the app: say so instead of a bare dash.
+                    <Link
+                      to={`/applications/${a.id}#sdk`}
+                      onClick={(e) => e.stopPropagation()}
+                      title={t('apps.sdkMissingHint')}
+                      className="inline-flex flex-col items-end gap-0.5 hover:underline"
+                    >
+                      <Badge tone="warn">{t('apps.sdkMissing')}</Badge>
+                      <span className="text-2xs text-accent">{t('apps.sdkSetup')}</span>
+                    </Link>
                   ) : (
                     <span className="text-subtle">—</span>
                   ),

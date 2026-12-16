@@ -5,6 +5,9 @@ import type {
   AnalyticsResponse,
   AppUser,
   AppUserProfile,
+  AppActionsSetup,
+  AppProfileResponse,
+  UserActionName,
   AudienceStats,
   CrashDetail,
   CrashesData,
@@ -176,6 +179,16 @@ export const api = {
   audienceStats: (appId: number | null) => request<AudienceStats>(`/api/audience/stats?${params({ app_id: appId })}`),
   audienceUser: (id: number) => request<AppUserProfile>(`/api/audience/users/${id}`),
   eraseAudienceUser: (id: number) => request<void>(`/api/audience/users/${id}`, { method: 'DELETE' }),
+  userAction: (id: number, action: UserActionName, params: Record<string, unknown> = {}) =>
+    request<{ ok: boolean; deleted: boolean }>(`/api/audience/users/${id}/actions`, { method: 'POST', ...json({ action, params }) }),
+  appActions: (appId: number) => request<AppActionsSetup>(`/api/applications/${appId}/actions`),
+  setAppActions: (appId: number, url: string, secret?: string) =>
+    request<AppActionsSetup>(`/api/applications/${appId}/actions`, { method: 'PUT', ...json(secret ? { url, secret } : { url }) }),
+  appProfile: (userId: number) => request<AppProfileResponse>(`/api/audience/users/${userId}/app-profile`),
+  rotateAppActions: (appId: number) => request<AppActionsSetup>(`/api/applications/${appId}/actions/rotate`, { method: 'POST' }),
+  removeAppActions: (appId: number) => request<void>(`/api/applications/${appId}/actions`, { method: 'DELETE' }),
+  testAppActions: (appId: number) =>
+    request<{ ok: boolean; error?: string; app?: string }>(`/api/applications/${appId}/actions/test`, { method: 'POST' }),
   deletedUsers: (appId: number | null) => request<DeletedUsers>(`/api/audience/deleted?${params({ app_id: appId })}`),
   premium: (appId: number | null) => request<PremiumData>(`/api/audience/premium?${params({ app_id: appId })}`),
   sources: (appId: number | null, days: number) =>

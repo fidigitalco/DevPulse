@@ -94,6 +94,8 @@ class IdentifyBody(Context):
     source: Annotated[str, Field(max_length=64)] | None = None
     campaign: Str120 | None = None
     premium: Premium | None = None
+    # The account is blocked in the app (cannot sign in).
+    blocked: bool | None = None
     properties: dict | None = None
     # For a backend that sends users it already has: when the account was created and when it was
     # last used. Without them a user counts as new and active on the day DevPulse first hears of it.
@@ -149,6 +151,12 @@ class DeleteUserBody(BaseModel):
     user_id: Annotated[str, Field(min_length=1, max_length=128)]
     reason: str = ""
     note: Annotated[str, Field(max_length=500)] = ""
+    # Who deleted it: the person themselves (default), an admin, or a merge into another account.
+    source: Literal["self", "admin", "merge"] = "self"
+    # Where: ios | android | web | page (a delete page) | admin.
+    via: Annotated[str, Field(max_length=16)] = ""
+    # The admin's name, when source is "admin".
+    deleted_by: Annotated[str, Field(max_length=160)] = ""
 
 
 def _user(db, app: Application, ctx: Context, when: datetime) -> AppUser | None:
@@ -192,6 +200,8 @@ def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUse
         user.premium_source = body.premium.source if body.premium.active else ""
         # An end date is in the future by nature: converted, never clamped to now.
         user.premium_until = as_local_naive(body.premium.until) if body.premium.until else None
+    if body.blocked is not None:
+        user.blocked = body.blocked
     if body.properties:
         user.properties = {**(user.properties or {}), **body.properties}
     return user
@@ -330,6 +340,9 @@ def delete_user(body: DeleteUserBody, app: IngestApp, db: DB) -> dict:
     if user is None or user.deleted_at is not None:
         return {"ok": True}
     anonymize(db, user, body.reason if body.reason in DELETE_REASONS else "", body.note)
+    user.delete_source = body.source
+    user.delete_via = body.via
+    user.deleted_by = body.deleted_by if body.source == "admin" else ""
     db.commit()
     return {"ok": True}
 

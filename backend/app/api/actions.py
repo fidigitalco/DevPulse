@@ -1,0 +1,134 @@
+"""Admin connector: set up the app's admin API, read a user's profile from it, and act on a user
+(block, delete, Pro, notify). Setting it up and acting are for the workspace owner only.
+See app.services.app_actions for the protocol the app implements.
+"""
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from app.api.deps import DB, WS, CurrentUser, OwnerMembership
+from app.models import Application, AppUser
+from app.plans import PLAN_FEATURES, effective_plan
+from app.services import app_actions
+from app.services.app_actions import ActionError
+
+router = APIRouter(prefix="/api", tags=["actions"])
+
+
+def _app(db, ws_id: int, app_id: int) -> Application:
+    app = db.get(Application, app_id)
+    if app is None or app.workspace_id != ws_id:
+        raise HTTPException(404, "Application not found")
+    if app.is_demo:
+        raise HTTPException(409, "Demo applications have no backend to act on.")
+    return app
+
+
+def _state(app: Application, secret: str | None = None) -> dict:
+    out = {"url": app.actions_url or "", "configured": app_actions.configured(app)}
+    if secret:
+        out["secret"] = secret  # shown once, right after it is created
+    return out
+
+
+class ActionsSetup(BaseModel):
+    url: Annotated[str, Field(min_length=1, max_length=500)]
+    # The app already has a secret (set on its server): use it instead of creating one.
+    secret: Annotated[str, Field(min_length=16, max_length=200)] | None = None
+
+
+@router.get("/applications/{app_id}/actions")
+def get_actions(db: DB, owner: OwnerMembership, app_id: int):
+    return _state(_app(db, owner.workspace.id, app_id))
+
+
+@router.put("/applications/{app_id}/actions")
+def set_actions(db: DB, owner: OwnerMembership, app_id: int, body: ActionsSetup):
+    """Save the connector's base URL. Without a pasted secret, one is created the first time and
+    returned once."""
+    app = _app(db, owner.workspace.id, app_id)
+    try:
+        app.actions_url = app_actions.clean_url(body.url)
+    except ActionError as e:
+        raise HTTPException(e.status, e.message) from e
+    secret = None
+    if body.secret:
+        app_actions.store_secret(app, body.secret.strip())
+    elif not app.actions_secret:
+        secret = app_actions.new_secret()
+        app_actions.store_secret(app, secret)
+    db.commit()
+    return _state(app, secret)
+
+
+@router.post("/applications/{app_id}/actions/rotate")
+def rotate_actions_secret(db: DB, owner: OwnerMembership, app_id: int):
+    """A new secret; the old one stops working at once. Returned once."""
+    app = _app(db, owner.workspace.id, app_id)
+    secret = app_actions.new_secret()
+    app_actions.store_secret(app, secret)
+    db.commit()
+    return _state(app, secret)
+
+
+@router.delete("/applications/{app_id}/actions", status_code=204)
+def remove_actions(db: DB, owner: OwnerMembership, app_id: int):
+    app = _app(db, owner.workspace.id, app_id)
+    app.actions_url = None
+    app.actions_secret = None
+    db.commit()
+
+
+@router.post("/applications/{app_id}/actions/test")
+def test_actions(db: DB, owner: OwnerMembership, user: CurrentUser, app_id: int):
+    """Send a signed ``ping`` and report whether the app accepted it."""
+    app = _app(db, owner.workspace.id, app_id)
+    try:
+        answer = app_actions.ping(app)
+    except ActionError as e:
+        return {"ok": False, "error": e.message}
+    return {"ok": True, "app": str(answer.get("app") or ""), "actions": answer.get("actions") or []}
+
+
+@router.get("/audience/users/{user_id}/app-profile")
+def app_profile(db: DB, ws: WS, user_id: int):
+    """The account as the app's own admin sees it (counts, sessions, devices, storage…), read
+    live from the app's admin connector."""
+    if "users" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The users module is part of the Pro plan.")
+    target = db.get(AppUser, user_id)
+    if target is None or target.workspace_id != ws.id:
+        raise HTTPException(404, "User not found")
+    app = db.get(Application, target.application_id)
+    if app is None or not app_actions.configured(app) or target.deleted_at is not None:
+        return {"available": False}
+    try:
+        return {"available": True, "profile": app_actions.profile(app, target)}
+    except ActionError as e:
+        return {"available": True, "error": e.message}
+
+
+class UserAction(BaseModel):
+    action: str
+    params: dict[str, Any] = {}
+
+
+@router.post("/audience/users/{user_id}/actions")
+def act_on_user(db: DB, owner: OwnerMembership, user: CurrentUser, user_id: int, body: UserAction):
+    """Block, unblock, delete, grant or revoke Pro, or send a notification, through the app."""
+    ws = owner.workspace
+    if "users" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The users module is part of the Pro plan.")
+    target = db.get(AppUser, user_id)
+    if target is None or target.workspace_id != ws.id:
+        raise HTTPException(404, "User not found")
+    app = _app(db, ws.id, target.application_id)
+    try:
+        app_actions.perform(db, app, target, body.action, body.params, user.name or user.email)
+    except ActionError as e:
+        db.rollback()
+        raise HTTPException(e.status, e.message) from e
+    db.commit()
+    return {"ok": True, "deleted": target.deleted_at is not None}

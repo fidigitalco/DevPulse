@@ -180,6 +180,8 @@ class ApplicationOut(BaseModel):
     revenue_30d_minor: int
     active_subscriptions: int
     users: int = 0  # app users the SDK reported (not deleted)
+    # The app's SDK has sent data. Users, Premium, Sources, Crashes… stay empty until it does.
+    sdk_connected: bool = False
     active_users_30d: int = 0
     currency: str
     created_at: Timestamp

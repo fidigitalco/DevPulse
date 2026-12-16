@@ -117,6 +117,11 @@ class Application(Base):
     # Firebase Cloud Messaging service account, encrypted (app.security). push_project: its project id.
     push_credential: Mapped[str | None] = mapped_column(Text, nullable=True)
     push_project: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # App actions: the app's own endpoint that carries out what an admin does in DevPulse
+    # (block, delete, grant Pro, send a notification). The secret signs every request (HMAC),
+    # stored encrypted (app.security). See app.services.app_actions.
+    actions_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    actions_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -338,6 +343,8 @@ class AppUser(Base):
     premium: Mapped[bool] = mapped_column(Boolean, default=False)
     premium_source: Mapped[str] = mapped_column(String(16), default="")  # store | grant | trial
     premium_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Blocked in the app (cannot sign in). Reported by the app, or set by an app action.
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     properties: Mapped[dict] = mapped_column(JSON, default=dict)
     sessions: Mapped[int] = mapped_column(Integer, default=0)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime)
@@ -346,6 +353,11 @@ class AppUser(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     delete_reason: Mapped[str] = mapped_column(String(32), default="")
     delete_note: Mapped[str] = mapped_column(String(500), default="")
+    # Who deleted the account: "self" (the person), "admin" (the app's admin or DevPulse), "merge".
+    delete_source: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    # Where: ios | android | web | page (a delete page) | admin | devpulse.
+    delete_via: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    deleted_by: Mapped[str] = mapped_column(String(160), default="", server_default="")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
 
 

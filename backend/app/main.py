@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from app.api import (
+    actions,
     admin,
     analytics,
     applications,
@@ -114,6 +115,7 @@ def create_app() -> FastAPI:
         billing.router,
         admin.router,
         links.router,
+        actions.router,
     ):
         app.include_router(r)
     if cfg.static_dir:

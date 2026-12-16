@@ -67,6 +67,7 @@ def _user_out(u: AppUser, names: dict[int, str], now: datetime) -> dict:
         "premium": _is_premium(u, now),
         "premium_source": u.premium_source,
         "premium_until": u.premium_until,
+        "blocked": u.blocked,
         "sessions": u.sessions,
         "first_seen_at": u.first_seen_at,
         "last_seen_at": u.last_seen_at,
@@ -93,7 +94,7 @@ def list_users(
     q: str = "",
     platform: str = "",
     premium: bool | None = None,
-    status: Literal["all", "active", "inactive"] = "all",
+    status: Literal["all", "active", "inactive", "blocked"] = "all",
     sort: Literal["last_seen", "first_seen", "sessions"] = "last_seen",
     page: Annotated[int, Query(ge=1)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -122,6 +123,8 @@ def list_users(
         stmt = stmt.where(AppUser.last_seen_at >= cutoff)
     elif status == "inactive":
         stmt = stmt.where(AppUser.last_seen_at < cutoff)
+    elif status == "blocked":
+        stmt = stmt.where(AppUser.blocked.is_(True))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     order = {
         "last_seen": AppUser.last_seen_at.desc(),
@@ -199,6 +202,7 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
         "active_30d": count(base, AppUser.last_seen_at >= now - timedelta(days=30)),
         "new_30d": count(base, AppUser.first_seen_at >= now - timedelta(days=30)),
         "pro": count(base, _premium_clause(now)),
+        "blocked": count(base, AppUser.blocked.is_(True)),
         "deleted": count(in_app, AppUser.deleted_at.is_not(None)),
         "active_window_days": ACTIVE_DAYS,
         "platform": _buckets(db, base, AppUser.platform, now),
@@ -301,6 +305,9 @@ def user_profile(db: DB, ws: require_feature("users"), user_id: int):
         feedback=[
             {"id": f.id, "category": f.category, "message": f.message, "at": f.created_at} for f in feedback
         ],
+        actions_available=bool(
+            (app := db.get(Application, u.application_id)) and app.actions_url and app.actions_secret
+        ),
         push_devices=db.scalar(
             select(func.count()).select_from(PushDevice).where(PushDevice.app_user_id == u.id)
         ),
@@ -319,6 +326,17 @@ def erase_user(db: DB, ws: require_feature("users"), user_id: int):
     db.commit()
 
 
+def _by_delete_source(db, deleted) -> dict[str, int]:
+    """Deletions per origin; rows from before the origin was recorded were the person's own."""
+    out: dict[str, int] = {}
+    rows = db.execute(
+        select(AppUser.delete_source, func.count()).where(deleted).group_by(AppUser.delete_source)
+    )
+    for k, n in rows.all():
+        out[k or "self"] = out.get(k or "self", 0) + n
+    return out
+
+
 @router.get("/audience/deleted")
 def deleted_users(db: DB, ws: require_feature("users"), app_id: AppId = None):
     in_app = _app_filter(db, ws, app_id, AppUser.application_id)
@@ -332,6 +350,16 @@ def deleted_users(db: DB, ws: require_feature("users"), app_id: AppId = None):
             select(func.count()).select_from(AppUser).where(deleted, AppUser.deleted_at >= since)
         )
         or 0,
+        "by_source": _by_delete_source(db, deleted),
+        "by_admin": [
+            {"name": k, "count": n}
+            for k, n in db.execute(
+                select(AppUser.deleted_by, func.count())
+                .where(deleted, AppUser.deleted_by != "")
+                .group_by(AppUser.deleted_by)
+                .order_by(func.count().desc())
+            ).all()
+        ],
         "by_reason": dict(
             db.execute(
                 select(AppUser.delete_reason, func.count()).where(deleted).group_by(AppUser.delete_reason)
@@ -348,6 +376,9 @@ def deleted_users(db: DB, ws: require_feature("users"), app_id: AppId = None):
                 "note": u.delete_note,
                 "was_premium": u.premium,
                 "source": u.source,
+                "deleted_source": u.delete_source or "self",
+                "via": u.delete_via,
+                "deleted_by": u.deleted_by,
             }
             for u in rows
         ],

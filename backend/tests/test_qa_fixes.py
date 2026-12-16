@@ -201,3 +201,16 @@ def test_arpu_is_mrr_per_subscriber():
     s = SubsData(daily_mrr={TODAY: 300, TODAY - timedelta(days=1): 300}, avg_active=2)
     assert arpu(s) == 150
     assert arpu(SubsData()) is None
+
+
+# ------------------------------------------------------------- apps without the SDK
+def test_applications_say_whether_the_sdk_sends_data(pro, anon):  # noqa: F811
+    app_id, key = _new_app(pro, "No SDK yet")
+
+    def connected() -> bool:
+        return next(a for a in pro.get("/api/applications").json() if a["id"] == app_id)["sdk_connected"]
+
+    assert connected() is False
+    anon.post("/api/ingest/v1/identify", headers={"X-DevPulse-Key": key}, json={"user_id": "first"})
+    assert connected() is True
+    assert pro.get(f"/api/applications/{app_id}").json()["sdk_connected"] is True

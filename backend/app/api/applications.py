@@ -44,6 +44,14 @@ def _user_counts(db, ws_id: int, app_id: int | None = None) -> dict[int, tuple[i
     return {a: (int(n), int(active or 0)) for a, n, active in db.execute(stmt).all()}
 
 
+def _sdk_apps(db, ws_id: int, app_id: int | None = None) -> set[int]:
+    """Applications whose SDK has sent at least one user (deleted users count: the SDK worked)."""
+    stmt = select(AppUser.application_id).where(AppUser.workspace_id == ws_id).distinct()
+    if app_id is not None:
+        stmt = stmt.where(AppUser.application_id == app_id)
+    return set(db.scalars(stmt))
+
+
 STORE_PLATFORM = {"app_store_connect": "ios", "google_play_console": "android"}
 PLATFORM_ORDER = ("ios", "android", "web")
 
@@ -89,6 +97,7 @@ def _to_out(
     demo: frozenset[str] = frozenset(),
     users: dict[int, tuple[int, int]] | None = None,
     seen: dict[int, set[str]] | None = None,
+    sdk: set[int] | None = None,
 ) -> ApplicationOut:
     if app.demo_profile:
         used = {STORE_PROVIDER[s] for s in app.demo_profile.get("stores", {})}
@@ -106,6 +115,8 @@ def _to_out(
     total_users, active_users = users.get(app.id, (0, 0))
     if seen is None:
         seen = _seen_platforms(db, ws.id, app.id)
+    if sdk is None:
+        sdk = _sdk_apps(db, ws.id, app.id)
     return ApplicationOut(
         id=app.id,
         name=app.name,
@@ -120,6 +131,7 @@ def _to_out(
         revenue_30d_minor=revenue,
         active_subscriptions=subs,
         users=total_users,
+        sdk_connected=app.id in sdk,
         active_users_30d=active_users,
         currency=ws.currency,
         created_at=app.created_at,
@@ -139,7 +151,8 @@ def list_applications(db: DB, ws: WS):
     apps = db.scalars(select(Application).where(Application.workspace_id == ws.id).order_by(Application.id))
     users = _user_counts(db, ws.id)
     seen = _seen_platforms(db, ws.id)
-    return [_to_out(db, ws, a, providers, demo, users, seen) for a in apps]
+    sdk = _sdk_apps(db, ws.id)
+    return [_to_out(db, ws, a, providers, demo, users, seen, sdk) for a in apps]
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)

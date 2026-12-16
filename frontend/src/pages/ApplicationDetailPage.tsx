@@ -8,6 +8,8 @@ import { KpiGrid } from '@/components/charts/KpiCard'
 import { SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
 import { Waterfall } from '@/components/charts/Waterfall'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { useIsOwner } from '@/hooks/useIsOwner'
+import { AppActionsCard } from '@/components/audience/AppActionsCard'
 import { SdkCard } from '@/components/audience/SdkCard'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlatformTags } from '@/components/PlatformTags'
@@ -30,6 +32,7 @@ export default function ApplicationDetailPage() {
   const id = Number(useParams().id)
   const { query, setAppId } = useFilters()
   const { dataVersion, invalidate } = useWorkspace()
+  const isOwner = useIsOwner()
   const toast = useToast()
   const navigate = useNavigate()
   const theme = useChartTheme()
@@ -228,6 +231,7 @@ export default function ApplicationDetailPage() {
           )}
         </Card>
         {a && <SdkCard appId={a.id} isDemo={a.is_demo} />}
+        {a && isOwner && <AppActionsCard appId={a.id} isDemo={a.is_demo} />}
       </div>
 
       <ApplicationFormModal

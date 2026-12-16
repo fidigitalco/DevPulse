@@ -165,3 +165,17 @@ export function formatKpi(value: number | null | undefined, unit: string, curren
   if (unit === 'percent') return formatPercent(value)
   return formatNumber(value, { compact })
 }
+
+/** 1 234 567 bytes as "1.2 MB" in the UI language. */
+export function formatBytes(bytes: number | null | undefined) {
+  if (bytes === null || bytes === undefined || Number.isNaN(bytes)) return '—'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = Math.abs(bytes)
+  let i = 0
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000
+    i++
+  }
+  const digits = i === 0 || v >= 100 ? 0 : 1
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v)} ${units[i]}`
+}
