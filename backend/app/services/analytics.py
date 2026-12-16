@@ -141,9 +141,17 @@ class SubsData:
         return bool(self.active_end or self.new or self.active_start)
 
 
+SUBS_LOOKBACK_DAYS = 14
+
+
 def load_subscriptions(db: Session, scope: repo.Scope, p: Period) -> SubsData:
-    """Carry-forward daily state per (app, provider) so gaps never drop subscribers to zero."""
-    rows = repo.subscription_rows(db, scope, p.start - timedelta(days=1), p.end)
+    """Carry-forward daily state per (app, provider) so gaps never drop subscribers to zero.
+
+    Stores publish snapshots one to three days late (and a failed sync leaves a longer gap), so
+    the state at the start of the period is the latest snapshot within SUBS_LOOKBACK_DAYS before
+    it, not only the one of the day before.
+    """
+    rows = repo.subscription_rows(db, scope, p.start - timedelta(days=SUBS_LOOKBACK_DAYS), p.end)
     by_day: dict[date, list] = defaultdict(list)
     for r in rows:
         by_day[r[0]].append(r)
@@ -162,12 +170,13 @@ def load_subscriptions(db: Session, scope: repo.Scope, p: Period) -> SubsData:
                 for s in (app_stats[app_id], prov_stats[provider]):
                     s["new"] += new
                     s["cancellations"] += cancels
-            elif (app_id, provider) not in state:
-                for s in (app_stats[app_id], prov_stats[provider]):
-                    s["active_start"] += active
             state[(app_id, provider)] = (active, mrr)
 
-    apply(p.start - timedelta(days=1), in_period=False)
+    for back in range(SUBS_LOOKBACK_DAYS, 0, -1):
+        apply(p.start - timedelta(days=back), in_period=False)
+    for (app_id, provider), (active, _mrr) in state.items():
+        for s in (app_stats[app_id], prov_stats[provider]):
+            s["active_start"] += active
     out.active_start = sum(a for a, _ in state.values())
     d = p.start
     total_active = 0
