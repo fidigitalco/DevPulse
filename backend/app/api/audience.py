@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Select, and_, case, delete, distinct, func, or_, select
 
 from app.api.deps import DB, WS, OwnerMembership
@@ -68,6 +68,12 @@ def _user_out(u: AppUser, names: dict[int, str], now: datetime) -> dict:
         "premium_source": u.premium_source,
         "premium_until": u.premium_until,
         "blocked": u.blocked,
+        # The app's own activity counts, when it reports them (list columns and sorting).
+        "activity": {
+            k: v
+            for k, v in (u.properties or {}).items()
+            if k in ("saves", "folders", "reminders", "storage_bytes") and isinstance(v, int)
+        },
         "sessions": u.sessions,
         "first_seen_at": u.first_seen_at,
         "last_seen_at": u.last_seen_at,
@@ -95,7 +101,9 @@ def list_users(
     platform: str = "",
     premium: bool | None = None,
     status: Literal["all", "active", "inactive", "blocked"] = "all",
-    sort: Literal["last_seen", "first_seen", "sessions"] = "last_seen",
+    sort: Literal[
+        "last_seen", "first_seen", "sessions", "saves", "folders", "reminders", "storage_bytes", "name"
+    ] = "last_seen",
     page: Annotated[int, Query(ge=1)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
 ):
@@ -130,6 +138,12 @@ def list_users(
         "last_seen": AppUser.last_seen_at.desc(),
         "first_seen": AppUser.first_seen_at.desc(),
         "sessions": AppUser.sessions.desc(),
+        "name": AppUser.name.asc(),
+        # Activity the app reports in properties (SaveDo: saves, folders, reminders, storage).
+        **{
+            k: func.coalesce(AppUser.properties[k].as_integer(), 0).desc()
+            for k in ("saves", "folders", "reminders", "storage_bytes")
+        },
     }[sort]
     rows = db.scalars(stmt.order_by(order, AppUser.id.desc()).offset((page - 1) * per_page).limit(per_page))
     names = _app_names(db, ws)
@@ -545,9 +559,25 @@ def list_feedback(
         "counts": counts,
         "average_rating": round(float(ratings[0]), 2) if ratings[0] is not None else None,
         "ratings": ratings[1],
-        "items": [
-            {
+        "items": _group_feedback(rows, names),
+    }
+
+
+FEEDBACK_RANK = {"new": 0, "in_progress": 1, "resolved": 2}
+
+
+def _group_feedback(rows, names: dict[int, str]) -> list[dict]:
+    """One entry per distinct message from the same person: apps ask more than once, so the
+    same text arrives repeatedly. The group's status is the least finished of its parts."""
+    groups: dict[tuple, dict] = {}
+    for f, u in rows:  # newest first
+        key = (f.application_id, f.app_user_id or f"anon:{f.id}", f.category, f.message.strip())
+        g = groups.get(key)
+        if g is None:
+            groups[key] = {
                 "id": f.id,
+                "ids": [f.id],
+                "count": 1,
                 "application": names.get(f.application_id, ""),
                 "user_id": u.id if u else None,
                 "user": (u.name or u.email or u.external_id) if u else "",
@@ -559,10 +589,33 @@ def list_feedback(
                 "platform": f.platform,
                 "app_version": f.app_version,
                 "created_at": f.created_at,
+                "first_at": f.created_at,
             }
-            for f, u in rows
-        ],
-    }
+            continue
+        g["ids"].append(f.id)
+        g["count"] += 1
+        g["first_at"] = f.created_at
+        if FEEDBACK_RANK.get(f.status, 0) < FEEDBACK_RANK.get(g["status"], 0):
+            g["status"] = f.status
+    return list(groups.values())[:200]
+
+
+class FeedbackBulk(BaseModel):
+    ids: Annotated[list[int], Field(min_length=1, max_length=1000)]
+    status: Literal["new", "in_progress", "resolved"] | None = None
+
+
+@router.post("/feedback/bulk")
+def bulk_feedback(db: DB, ws: require_feature("feedback"), body: FeedbackBulk):
+    """Set the status of, or (without a status) delete, a whole group of submissions."""
+    rows = db.scalars(select(Feedback).where(Feedback.workspace_id == ws.id, Feedback.id.in_(body.ids))).all()
+    for f in rows:
+        if body.status:
+            f.status = body.status
+        else:
+            db.delete(f)
+    db.commit()
+    return {"updated" if body.status else "deleted": len(rows)}
 
 
 class FeedbackUpdate(BaseModel):

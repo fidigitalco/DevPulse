@@ -220,3 +220,126 @@ def delete_app_campaign(db: DB, ws: WS, app_id: int, campaign_id: int):
         app_actions.delete_campaign(app, campaign_id)
     except ActionError as e:
         _fail(e)
+
+
+# -------------------------------------------------------------- feedback through the app
+def _feedback_app(db, ws, app_id: int) -> Application:
+    if "feedback" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The feedback module is part of the Pro plan.")
+    app = db.get(Application, app_id)
+    if app is None or app.workspace_id != ws.id:
+        raise HTTPException(404, "Application not found")
+    return app
+
+
+@router.get("/feedback/app/{app_id}")
+def app_feedback(db: DB, ws: WS, app_id: int, status: str = "", category: str = ""):
+    """The app's own feedback (grouped repeats, screenshots), when its connector offers it."""
+    app = _feedback_app(db, ws, app_id)
+    if not app_actions.configured(app):
+        return {"supported": False}
+    try:
+        data = app_actions.feedback(app, status, category)
+    except ActionError as e:
+        if e.code == "unsupported":
+            return {"supported": False}
+        return {"supported": True, "error": e.message, "counts": {}, "items": []}
+    return {
+        "supported": True,
+        "counts": data.get("counts") or {},
+        "items": data.get("items") or [],
+        "statuses": data.get("statuses") or ["new", "read", "resolved"],
+        "categories": data.get("categories") or [],
+    }
+
+
+class FeedbackBulk(BaseModel):
+    ids: Annotated[list[int], Field(min_length=1, max_length=1000)]
+    status: str | None = None
+
+
+@router.post("/feedback/app/{app_id}/bulk")
+def app_feedback_status(db: DB, ws: WS, app_id: int, body: FeedbackBulk):
+    app = _feedback_app(db, ws, app_id)
+    if not body.status:
+        raise HTTPException(422, "Choose a status.")
+    try:
+        return app_actions.feedback_status(app, body.ids, body.status)
+    except ActionError as e:
+        _fail(e)
+
+
+@router.post("/feedback/app/{app_id}/delete")
+def app_feedback_delete(db: DB, ws: WS, app_id: int, body: FeedbackBulk):
+    app = _feedback_app(db, ws, app_id)
+    try:
+        return app_actions.feedback_delete(app, body.ids)
+    except ActionError as e:
+        _fail(e)
+
+
+@router.get("/feedback/badge")
+def feedback_badge(db: DB, ws: WS):
+    """Unread feedback for the sidebar: DevPulse's own plus each app connector's "new" count."""
+    if "feedback" not in PLAN_FEATURES[effective_plan(ws)]:
+        return {"new": 0}
+    from sqlalchemy import func, select
+
+    from app.models import Feedback
+
+    total = db.scalar(
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.workspace_id == ws.id, Feedback.status == "new")
+    )
+    total = int(total or 0)
+    apps = db.scalars(
+        select(Application).where(
+            Application.workspace_id == ws.id,
+            Application.actions_url.is_not(None),
+            Application.is_demo.is_(False),
+        )
+    )
+    for app in apps:
+        if not app_actions.configured(app):
+            continue
+        try:
+            total += int((app_actions.feedback(app, "new").get("counts") or {}).get("new") or 0)
+        except (ActionError, ValueError, TypeError):
+            continue
+    return {"new": total}
+
+
+# ---------------------------------------------------------------- reports from the app
+def _reports_app(db, ws, app_id: int) -> Application:
+    if "users" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "App reports are part of the Pro plan.")
+    app = db.get(Application, app_id)
+    if app is None or app.workspace_id != ws.id:
+        raise HTTPException(404, "Application not found")
+    return app
+
+
+@router.get("/reports/app/{app_id}")
+def app_reports(db: DB, ws: WS, app_id: int):
+    """The reports the app's admin connector offers (overview, funnel, storage…)."""
+    app = _reports_app(db, ws, app_id)
+    if not app_actions.configured(app):
+        return {"supported": False}
+    try:
+        return {"supported": True, "reports": app_actions.reports(app)}
+    except ActionError as e:
+        if e.code == "unsupported":
+            return {"supported": False}
+        return {"supported": True, "reports": [], "error": e.message}
+
+
+@router.get("/reports/app/{app_id}/{key}")
+def app_report(db: DB, ws: WS, app_id: int, key: str, days: str = "", platform: str = ""):
+    app = _reports_app(db, ws, app_id)
+    if not key.replace("_", "").isalnum():
+        raise HTTPException(404, "Report not found")
+    try:
+        return app_actions.report(app, key, {"days": days, "platform": platform})
+    except ActionError as e:
+        _fail(e)

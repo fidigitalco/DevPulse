@@ -25,6 +25,7 @@ const PremiumPage = lazy(() => import('@/pages/PremiumPage'))
 const SourcesPage = lazy(() => import('@/pages/SourcesPage'))
 const PushPage = lazy(() => import('@/pages/PushPage'))
 const FeedbackPage = lazy(() => import('@/pages/FeedbackPage'))
+const AppReportsPage = lazy(() => import('@/pages/AppReportsPage'))
 const CrashesPage = lazy(() => import('@/pages/CrashesPage'))
 const LogsPage = lazy(() => import('@/pages/LogsPage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
@@ -145,6 +146,7 @@ const router = createBrowserRouter([
           { path: 'advertising', element: page(<AdvertisingPage />) },
           { path: 'insights', element: page(<InsightsPage />) },
           { path: 'users', element: page(<UsersPage />) },
+          { path: 'app-reports', element: page(<AppReportsPage />) },
           { path: 'premium', element: page(<PremiumPage />) },
           { path: 'sources', element: page(<SourcesPage />) },
           { path: 'push', element: page(<PushPage />) },

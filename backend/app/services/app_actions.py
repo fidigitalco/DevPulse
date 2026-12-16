@@ -89,8 +89,12 @@ def signature(secret: str, ts: int, method: str, path: str, body: bytes = b"") -
     return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
 
 
-def call(app: Application, method: str, path: str, payload: dict | None = None) -> dict:
-    """One signed request to the app's admin connector. Returns its JSON answer."""
+def call(
+    app: Application, method: str, path: str, payload: dict | None = None, params: dict | None = None
+) -> dict:
+    """One signed request to the app's admin connector. Returns its JSON answer.
+
+    ``params`` go in the query string, which is not part of the signature (read-only filters)."""
     if not configured(app):
         raise ActionError("The admin connector is not set up for this application.", 409)
     body = json.dumps(payload, separators=(",", ":")).encode() if payload is not None else b""
@@ -104,7 +108,7 @@ def call(app: Application, method: str, path: str, payload: dict | None = None) 
     try:
         with make_http_client() as http:
             resp = http.request(
-                method, app.actions_url + path, content=body, headers=headers, timeout=TIMEOUT
+                method, app.actions_url + path, content=body, headers=headers, params=params, timeout=TIMEOUT
             )
     except httpx.HTTPError as e:
         raise ActionError(f"Could not reach the app ({type(e).__name__}).") from e
@@ -120,7 +124,7 @@ def call(app: Application, method: str, path: str, payload: dict | None = None) 
             raise ActionError("The app refused the signature. Check that both sides use the same secret.")
         if resp.status_code == 404 and path.startswith("/users/"):
             raise ActionError("The app has no such account any more.", 404)
-        if resp.status_code == 404 and path.startswith("/campaigns"):
+        if resp.status_code == 404 and path.startswith(("/campaigns", "/feedback", "/reports")):
             raise ActionError("The app's admin connector has no campaigns.", 404, "unsupported")
         raise ActionError(
             detail or f"The app answered HTTP {resp.status_code}.", 502, str(data.get("code") or "")
@@ -214,3 +218,28 @@ def _until(value) -> datetime | None:
     except ValueError:
         return None
     return dt.astimezone().replace(tzinfo=None) if dt.tzinfo else dt
+
+
+# ------------------------------------------------------------------------ feedback
+def feedback(app: Application, status: str = "", category: str = "") -> dict:
+    """Feedback grouped like the app's panel: {counts, items, statuses, categories}."""
+    return call(app, "GET", "/feedback", params={"status": status, "category": category})
+
+
+def feedback_status(app: Application, ids: list[int], status: str) -> dict:
+    return call(app, "POST", "/feedback/bulk", {"ids": ids, "status": status})
+
+
+def feedback_delete(app: Application, ids: list[int]) -> dict:
+    return call(app, "DELETE", "/feedback/bulk", {"ids": ids})
+
+
+# ------------------------------------------------------------------------- reports
+def reports(app: Application) -> list[dict]:
+    """The reports the app offers: [{key, title, filters?}]."""
+    return call(app, "GET", "/reports").get("reports") or []
+
+
+def report(app: Application, key: str, params: dict) -> dict:
+    """One report: {key, sections: [...]} (see SaveDo's api/devpulse_reports.py for the format)."""
+    return call(app, "GET", f"/reports/{key}", params=params)

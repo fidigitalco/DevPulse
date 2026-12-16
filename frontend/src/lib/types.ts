@@ -95,6 +95,8 @@ export interface Application {
   created_by: string | null
   /** The SDK in this app has sent at least one user; without it the audience pages stay empty. */
   sdk_connected: boolean
+  /** The app's admin connector is set up (users, campaigns, feedback, reports from its backend). */
+  admin_connector: boolean
   connection_status: ConnectionStatus
   revenue_30d_minor: number
   active_subscriptions: number
@@ -291,6 +293,8 @@ export interface AppUser {
   premium_until: string | null
   /** Blocked in the app: cannot sign in. */
   blocked: boolean
+  /** The app's own activity counts, when it reports them (SaveDo: saves, folders, reminders, storage). */
+  activity?: { saves?: number; folders?: number; reminders?: number; storage_bytes?: number }
   sessions: number
   first_seen_at: string
   last_seen_at: string
@@ -371,6 +375,28 @@ export interface AppCampaignInput {
   target: AppCampaignTarget
   target_email: string
   translations: CampaignTranslations
+}
+
+export type ReportUnit = 'count' | 'bytes' | 'percent' | 'text'
+
+/** One block of an app report (see SaveDo's api/devpulse_reports.py for the format). */
+export type ReportSection =
+  | { type: 'kpis'; items: { label: AppLabel; value: number | string; unit?: ReportUnit; sub?: AppLabel }[] }
+  | { type: 'line'; title: AppLabel; points: { label: string; value: number }[] }
+  | { type: 'bars'; title: AppLabel; note?: AppLabel | null; unit?: ReportUnit; items: { label: AppLabel; value: number }[] }
+  | { type: 'meter'; title: AppLabel; used: number; total: number; unit?: ReportUnit; note?: AppLabel | null }
+  | {
+      type: 'table'
+      title: AppLabel
+      note?: AppLabel | null
+      columns: { key: string; label: AppLabel; align?: 'right'; unit?: ReportUnit }[]
+      rows: Record<string, unknown>[]
+    }
+
+export interface AppReportList {
+  supported: boolean
+  error?: string
+  reports?: { key: string; title: AppLabel; filters?: { days?: number[]; platform?: string[] } }[]
 }
 
 export interface AppActionsSetup {
@@ -479,6 +505,35 @@ export interface FeedbackItem {
   platform: string
   app_version: string
   created_at: string
+  /** Identical submissions from the same person, grouped: every id, how many, and the first. */
+  ids: number[]
+  count: number
+  first_at: string
+}
+
+/** Feedback from the app's own backend (admin connector), grouped like its admin panel. */
+export interface AppFeedbackGroup {
+  id: number
+  ids: number[]
+  count: number
+  user: string
+  user_id: number | null
+  email: string
+  category: string
+  message: string
+  status: string
+  created_at: string
+  first_at: string
+  screenshots: string[]
+}
+
+export interface AppFeedback {
+  supported: boolean
+  error?: string
+  counts?: Record<string, number>
+  items?: AppFeedbackGroup[]
+  statuses?: string[]
+  categories?: string[]
 }
 
 export interface FeedbackData {

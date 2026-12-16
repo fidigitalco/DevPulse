@@ -132,6 +132,7 @@ def _to_out(
         active_subscriptions=subs,
         users=total_users,
         sdk_connected=app.id in sdk,
+        admin_connector=bool(app.actions_url and app.actions_secret),
         active_users_30d=active_users,
         currency=ws.currency,
         created_at=app.created_at,

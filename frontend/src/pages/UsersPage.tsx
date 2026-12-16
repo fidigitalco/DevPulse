@@ -24,7 +24,7 @@ import { useApi } from '@/hooks/useApi'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
 import { countryName, flag, platformLabel, providerLabel, toBreakdown } from '@/lib/audience'
-import { formatDateTime, formatNumber, timeAgo } from '@/lib/format'
+import { formatBytes, formatDateTime, formatNumber, timeAgo } from '@/lib/format'
 import type { AppUser } from '@/lib/types'
 
 export default function UsersPage() {
@@ -40,6 +40,8 @@ export default function UsersPage() {
 }
 
 type Status = 'all' | 'active' | 'inactive' | 'blocked'
+type Sort = 'last_seen' | 'first_seen' | 'sessions' | 'name' | 'saves' | 'folders' | 'reminders' | 'storage_bytes'
+const SORTS: Sort[] = ['last_seen', 'first_seen', 'sessions', 'name', 'saves', 'folders', 'reminders', 'storage_bytes']
 
 function UsersContent() {
   const { appId } = useFilters()
@@ -50,6 +52,7 @@ function UsersContent() {
   const [platform, setPlatform] = useState('')
   const [premium, setPremium] = useState('')
   const [status, setStatus] = useState<Status>('all')
+  const [sort, setSort] = useState<Sort>('last_seen')
   const [page, setPage] = useState(1)
   const [openId, setOpenId] = useState<number | null>(null)
   const [version, setVersion] = useState(0)
@@ -58,16 +61,18 @@ function UsersContent() {
     const id = setTimeout(() => setQuery(q), 300)
     return () => clearTimeout(id)
   }, [q])
-  useEffect(() => setPage(1), [appId, query, platform, premium, status])
+  useEffect(() => setPage(1), [appId, query, platform, premium, status, sort])
 
   const stats = useApi(() => api.audienceStats(appId), [appId, dataVersion, version])
   const deleted = useApi(() => api.deletedUsers(appId), [appId, dataVersion, version])
   const list = useApi(
-    () => api.audienceUsers({ app_id: appId, q: query, platform, premium, status, page, per_page: 25 }),
-    [appId, query, platform, premium, status, page, dataVersion, version],
+    () => api.audienceUsers({ app_id: appId, q: query, platform, premium, status, sort, page, per_page: 25 }),
+    [appId, query, platform, premium, status, sort, page, dataVersion, version],
   )
   const s = stats.data
   const unknown = t('users.unknown')
+  // Apps that report activity (saves, folders…) get those columns and sorts, like their own panel.
+  const hasActivity = !!list.data?.items.some((u) => u.activity && Object.keys(u.activity).length > 0) || ['saves', 'folders', 'reminders', 'storage_bytes'].includes(sort)
 
   return (
     <div className="space-y-4">
@@ -231,6 +236,15 @@ function UsersContent() {
               { value: 'blocked', label: t('users.statusBlocked') },
             ]}
           />
+          <div className="w-44">
+            <Select aria-label={t('users.sortBy')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.filter((k) => !['saves', 'folders', 'reminders', 'storage_bytes'].includes(k) || hasActivity).map((k) => (
+                <option key={k} value={k}>
+                  {t(`users.sort.${k}`)}
+                </option>
+              ))}
+            </Select>
+          </div>
           {list.data && <span className="ms-auto text-xs text-subtle">{t('users.count', { n: formatNumber(list.data.total) })}</span>}
         </div>
         {list.error && !list.data ? (
@@ -303,6 +317,40 @@ function UsersContent() {
                 { key: 'source', header: t('users.colSource'), hideBelow: 'lg', cell: (u) => (u.source ? tx(`sources.name.${u.source}`, u.source) : '—') },
                 { key: 'app', header: t('users.colApp'), hideBelow: 'lg', cell: (u) => u.application },
                 { key: 'sessions', header: t('users.colSessions'), align: 'right', hideBelow: 'md', cell: (u) => formatNumber(u.sessions) },
+                ...(hasActivity
+                  ? [
+                      {
+                        key: 'activity',
+                        header: t('users.colActivity'),
+                        hideBelow: 'lg' as const,
+                        cell: (u: AppUser) => (
+                          <span className="flex flex-wrap gap-1">
+                            {u.activity?.saves !== undefined && <Badge>{t('users.savesN', { n: formatNumber(u.activity.saves) })}</Badge>}
+                            {u.activity?.folders !== undefined && <Badge>{t('users.foldersN', { n: formatNumber(u.activity.folders) })}</Badge>}
+                            {u.activity?.reminders !== undefined && (
+                              <span title={t('users.remindersHint')}>
+                                <Badge>{t('users.remindersN', { n: formatNumber(u.activity.reminders) })}</Badge>
+                              </span>
+                            )}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: 'storage',
+                        header: t('users.colStorage'),
+                        align: 'right' as const,
+                        hideBelow: 'lg' as const,
+                        cell: (u: AppUser) =>
+                          u.activity?.storage_bytes ? (
+                            formatBytes(u.activity.storage_bytes)
+                          ) : u.activity?.saves ? (
+                            <span className="text-subtle">{t('users.linksOnly')}</span>
+                          ) : (
+                            <span className="text-subtle">—</span>
+                          ),
+                      },
+                    ]
+                  : []),
                 {
                   key: 'seen',
                   header: t('users.colLastSeen'),
@@ -336,6 +384,25 @@ function UsersContent() {
           <Card>
             <CardHeader title={t('users.deletedTitle')} description={t('users.deletedDesc', { n: deleted.data.last_30_days })} />
             <div className="p-4">
+              {/* Who deleted: the person, an admin, or a merge into another account. */}
+              <div className="mb-4 grid grid-cols-3 gap-2 text-center">
+                {(['self', 'admin', 'merge'] as const).map((k) => (
+                  <div key={k} className="rounded-md border border-border bg-surface-2/50 p-2">
+                    <div className="text-base font-semibold tabular text-fg">{formatNumber(deleted.data!.by_source?.[k] ?? 0)}</div>
+                    <div className="text-2xs text-subtle">{t(`users.deletedBy.${k}`)}</div>
+                  </div>
+                ))}
+              </div>
+              {!!deleted.data.by_admin?.length && (
+                <div className="mb-4 flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
+                  {t('users.adminsWhoDeleted')}
+                  {deleted.data.by_admin.map((a) => (
+                    <Badge key={a.name} tone="neg">
+                      {a.name} · {formatNumber(a.count)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
               <BarList
                 showChange={false}
                 format={(v) => formatNumber(v)}

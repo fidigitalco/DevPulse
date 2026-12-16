@@ -10,6 +10,9 @@ import type {
   AppCampaign,
   AppCampaignInput,
   AppCampaigns,
+  AppFeedback,
+  AppReportList,
+  ReportSection,
   UserActionName,
   AudienceStats,
   CrashDetail,
@@ -205,6 +208,9 @@ export const api = {
       ...json({ title, body }),
     }),
   deleteAppCampaign: (appId: number, id: number) => request<void>(`/api/push/app/${appId}/campaigns/${id}`, { method: 'DELETE' }),
+  appReports: (appId: number) => request<AppReportList>(`/api/reports/app/${appId}`),
+  appReport: (appId: number, key: string, q: { days?: string; platform?: string }) =>
+    request<{ key: string; sections: ReportSection[] }>(`/api/reports/app/${appId}/${key}?${params(q)}`),
   appProfile: (userId: number) => request<AppProfileResponse>(`/api/audience/users/${userId}/app-profile`),
   rotateAppActions: (appId: number) => request<AppActionsSetup>(`/api/applications/${appId}/actions/rotate`, { method: 'POST' }),
   removeAppActions: (appId: number) => request<void>(`/api/applications/${appId}/actions`, { method: 'DELETE' }),
@@ -222,6 +228,15 @@ export const api = {
   updateFeedback: (id: number, status: FeedbackStatus) =>
     request<{ id: number; status: FeedbackStatus }>(`/api/feedback/${id}`, { method: 'PATCH', ...json({ status }) }),
   deleteFeedback: (id: number) => request<void>(`/api/feedback/${id}`, { method: 'DELETE' }),
+  bulkFeedback: (ids: number[], status?: FeedbackStatus) =>
+    request<{ updated?: number; deleted?: number }>('/api/feedback/bulk', { method: 'POST', ...json(status ? { ids, status } : { ids }) }),
+  feedbackBadge: () => request<{ new: number }>('/api/feedback/badge'),
+  appFeedback: (appId: number, status: string, category: string) =>
+    request<AppFeedback>(`/api/feedback/app/${appId}?${params({ status, category })}`),
+  appFeedbackStatus: (appId: number, ids: number[], status: string) =>
+    request<{ updated: number }>(`/api/feedback/app/${appId}/bulk`, { method: 'POST', ...json({ ids, status }) }),
+  appFeedbackDelete: (appId: number, ids: number[]) =>
+    request<{ deleted: number }>(`/api/feedback/app/${appId}/delete`, { method: 'POST', ...json({ ids }) }),
   crashes: (appId: number | null, status: 'open' | 'resolved' | 'all') =>
     request<CrashesData>(`/api/crashes?${params({ app_id: appId, status })}`),
   crash: (id: number) => request<CrashDetail>(`/api/crashes/${id}`),

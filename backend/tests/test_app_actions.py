@@ -28,6 +28,7 @@ def app_backend(monkeypatch):
         users: dict[str, dict] = {}
         fail: tuple[int, dict] | None = None
         campaigns: list[dict] = []
+        feedback: list[dict] = []
         no_campaigns = False
 
     def handler(req: httpx.Request):
@@ -64,6 +65,32 @@ def app_backend(monkeypatch):
         if path.startswith("/campaigns/") and req.method == "DELETE":
             Box.campaigns = [c for c in Box.campaigns if c["id"] != int(path.rsplit("/", 1)[1])]
             return httpx.Response(200, json={"ok": True})
+        if path == "/feedback" and req.method == "GET":
+            status = req.url.params.get("status", "")
+            items = [g for g in Box.feedback if not status or g["status"] == status]
+            counts = {"all": len(Box.feedback), "new": sum(g["status"] == "new" for g in Box.feedback)}
+            return httpx.Response(200, json={"counts": counts, "items": items, "statuses": ["new", "read", "resolved"],
+                                             "categories": ["bug", "feature"]})  # fmt: skip
+        if path == "/feedback/bulk":
+            ids = set(body["ids"])
+            if req.method == "DELETE":
+                Box.feedback = [g for g in Box.feedback if not ids & set(g["ids"])]
+                return httpx.Response(200, json={"deleted": len(ids)})
+            for g in Box.feedback:
+                if ids & set(g["ids"]):
+                    g["status"] = body["status"]
+            return httpx.Response(200, json={"status": body["status"], "updated": len(ids)})
+        if path == "/reports":
+            return httpx.Response(200, json={"reports": [{"key": "overview", "title": {"en": "Overview"}},
+                                                         {"key": "funnel", "title": "Funnel", "filters": {"days": [7, 30]}}]})  # fmt: skip
+        if path.startswith("/reports/"):
+            key = path.rsplit("/", 1)[1]
+            if key == "broken":
+                return httpx.Response(500, json={"error": "This report could not be built (KeyError)."})
+            sections = [{"type": "kpis", "items": [{"label": "Users", "value": 3}]}]
+            return httpx.Response(
+                200, json={"key": key, "days": req.url.params.get("days"), "sections": sections}
+            )
         if path == "/ping":
             return httpx.Response(200, json={"ok": True, "app": "Save & Do", "actions": ["premium", "block"]})
         m = re.match(r"^/users/([^/]+)(?:/(\w+))?$", path)
@@ -91,6 +118,11 @@ def app_backend(monkeypatch):
 
     monkeypatch.setattr("app.services.app_actions.make_http_client", lambda: mock_client(handler))
     Box.calls, Box.users, Box.fail, Box.campaigns, Box.no_campaigns = [], {}, None, [], False
+    Box.feedback = [
+        {"id": 2, "ids": [2, 1], "count": 2, "user": "Ali", "user_id": 5, "email": "a@x.com", "category": "bug",
+         "message": "It crashes", "status": "new", "created_at": "16/12/2026 10:00", "first_at": "15/12/2026 09:00",
+         "screenshots": ["https://app.example/media/s.png"]},
+    ]  # fmt: skip
     return Box
 
 
@@ -281,3 +313,74 @@ def test_native_audiences_trial_expiring_never_pro(pro, anon):  # noqa: F811
     assert users("never_pro") == 2  # "ex" (never reported Pro) and "never"
     assert users("free") == 3
     assert users("expiring") == 0
+
+
+def test_app_feedback_and_badge(pro, anon, app_backend):  # noqa: F811
+    app_id, _uid = _setup(pro, anon, app_backend, "Feedback")
+    d = pro.get(f"/api/feedback/app/{app_id}", params={"status": "new"}).json()
+    assert d["supported"] and d["items"][0]["count"] == 2 and d["items"][0]["screenshots"]
+    assert app_backend.calls[-1][1] == "/feedback"  # the query string is not part of the signed path
+    assert pro.get("/api/feedback/badge").json()["new"] >= 1
+    r = pro.post(f"/api/feedback/app/{app_id}/bulk", json={"ids": [2, 1], "status": "resolved"})
+    assert r.json()["updated"] == 2
+    assert pro.get(f"/api/feedback/app/{app_id}", params={"status": "new"}).json()["items"] == []
+    assert pro.post(f"/api/feedback/app/{app_id}/delete", json={"ids": [2, 1]}).json()["deleted"] == 2
+    app_backend.no_campaigns = True  # the fake connector then answers 404 for /campaigns only
+    other, _ = _new_app(pro, "No connector fb")
+    assert pro.get(f"/api/feedback/app/{other}").json() == {"supported": False}
+
+
+def test_native_feedback_groups_repeats_and_bulk(pro, anon):  # noqa: F811
+    app_id, key = _new_app(pro, "Native feedback")
+    h = {"X-DevPulse-Key": key}
+    for _ in range(3):
+        anon.post(
+            "/api/ingest/v1/feedback",
+            headers=h,
+            json={"user_id": "u", "message": "Too slow", "category": "bug"},
+        )
+    anon.post(
+        "/api/ingest/v1/feedback",
+        headers=h,
+        json={"user_id": "u", "message": "Love it", "category": "praise"},
+    )
+    items = pro.get("/api/feedback", params={"app_id": app_id}).json()["items"]
+    slow = next(i for i in items if i["message"] == "Too slow")
+    assert slow["count"] == 3 and len(slow["ids"]) == 3 and len(items) == 2
+    assert pro.post("/api/feedback/bulk", json={"ids": slow["ids"], "status": "resolved"}).json() == {
+        "updated": 3
+    }
+    assert pro.get("/api/feedback", params={"app_id": app_id}).json()["counts"]["resolved"] == 3
+    assert pro.post("/api/feedback/bulk", json={"ids": slow["ids"]}).json() == {"deleted": 3}
+    assert len(pro.get("/api/feedback", params={"app_id": app_id}).json()["items"]) == 1
+
+
+def test_app_reports(pro, anon, app_backend):  # noqa: F811
+    app_id, _uid = _setup(pro, anon, app_backend, "Reports app")
+    listed = pro.get(f"/api/reports/app/{app_id}").json()
+    assert listed["supported"] and [r["key"] for r in listed["reports"]] == ["overview", "funnel"]
+    r = pro.get(f"/api/reports/app/{app_id}/funnel", params={"days": "7"}).json()
+    assert r["days"] == "7" and r["sections"][0]["type"] == "kpis"
+    broken = pro.get(f"/api/reports/app/{app_id}/broken")
+    assert broken.status_code == 502 and "could not be built" in broken.json()["detail"]
+    other, _ = _new_app(pro, "No connector reports")
+    assert pro.get(f"/api/reports/app/{other}").json() == {"supported": False}
+
+
+def test_activity_properties_show_and_sort(pro, anon):  # noqa: F811
+    app_id, key = _new_app(pro, "Activity")
+    h = {"X-DevPulse-Key": key}
+    for uid, saves in (("a", 3), ("b", 40), ("c", 7)):
+        anon.post(
+            "/api/ingest/v1/identify",
+            headers=h,
+            json={
+                "user_id": uid,
+                "properties": {"saves": saves, "folders": 1, "storage_bytes": saves * 1000},
+            },
+        )
+    items = pro.get("/api/audience/users", params={"app_id": app_id, "sort": "saves"}).json()["items"]
+    assert [u["external_id"] for u in items] == ["b", "c", "a"]
+    assert items[0]["activity"] == {"saves": 40, "folders": 1, "storage_bytes": 40000}
+    items = pro.get("/api/audience/users", params={"app_id": app_id, "sort": "storage_bytes"}).json()["items"]
+    assert items[0]["external_id"] == "b"

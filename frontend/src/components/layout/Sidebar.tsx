@@ -10,6 +10,7 @@ import {
   ScrollText,
   Share2,
   Users,
+  FileBarChart,
   LayoutDashboard,
   Lightbulb,
   LogOut,
@@ -21,12 +22,15 @@ import {
   Smartphone,
   type LucideIcon,
 } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { IconButton } from '@/components/ui/Button'
 import { useAuth } from '@/context/AuthContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
 import type { MessageKey } from '@/i18n/locales/en'
+import { api } from '@/lib/api'
+import { FEEDBACK_CHANGED } from '@/lib/events'
 import type { ProFeature } from '@/lib/types'
 
 interface NavItem {
@@ -55,6 +59,7 @@ const NAV: { title: MessageKey; items: NavItem[] }[] = [
     title: 'nav.audience',
     items: [
       { to: '/users', label: 'nav.users', icon: Users, feature: 'users' },
+      { to: '/app-reports', label: 'nav.appReports', icon: FileBarChart, feature: 'users' },
       { to: '/premium', label: 'nav.premium', icon: Crown, feature: 'premium' },
       { to: '/sources', label: 'nav.sources', icon: Share2, feature: 'sources' },
       { to: '/push', label: 'nav.push', icon: BellRing, feature: 'push' },
@@ -92,11 +97,38 @@ export function Logo() {
   )
 }
 
+/** Unread feedback (DevPulse's own and each app connector's), refreshed every minute, on
+ * navigation and when the Feedback page changes something. */
+function useFeedbackBadge(enabled: boolean): number {
+  const [n, setN] = useState(0)
+  const { pathname } = useLocation()
+  const { dataVersion } = useWorkspace()
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true
+    const load = () =>
+      api
+        .feedbackBadge()
+        .then((r) => alive && setN(r.new))
+        .catch(() => undefined)
+    load()
+    const id = window.setInterval(load, 60_000)
+    window.addEventListener(FEEDBACK_CHANGED, load)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+      window.removeEventListener(FEEDBACK_CHANGED, load)
+    }
+  }, [enabled, pathname, dataVersion])
+  return enabled ? n : 0
+}
+
 export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { settings, demoMode, apps } = useWorkspace()
   const { signOut, state } = useAuth()
   const isSuperadmin = state.status === 'signed-in' && !!state.session.user.is_superadmin
   const { t } = useT()
+  const feedbackNew = useFeedbackBadge(!!settings?.plan?.features.includes('feedback'))
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center px-4">
@@ -129,6 +161,14 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         )}
                         {item.to === '/applications' && apps && (
                           <span className="ms-auto text-2xs tabular text-subtle">{apps.length}</span>
+                        )}
+                        {item.to === '/feedback' && feedbackNew > 0 && (
+                          <span
+                            className="ms-auto rounded-full bg-accent px-1.5 text-2xs font-medium tabular text-white"
+                            aria-label={t('feedback.newCount', { n: feedbackNew })}
+                          >
+                            {feedbackNew > 99 ? '99+' : feedbackNew}
+                          </span>
                         )}
                       </>
                     )}

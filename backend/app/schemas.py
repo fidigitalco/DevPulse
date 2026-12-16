@@ -182,6 +182,9 @@ class ApplicationOut(BaseModel):
     users: int = 0  # app users the SDK reported (not deleted)
     # The app's SDK has sent data. Users, Premium, Sources, Crashes… stay empty until it does.
     sdk_connected: bool = False
+    # The app's admin connector is set up: DevPulse can show and manage its users, campaigns,
+    # feedback and reports through the app's own backend.
+    admin_connector: bool = False
     active_users_30d: int = 0
     currency: str
     created_at: Timestamp
