@@ -254,7 +254,8 @@ function IntegrationCard({
             <span className="text-subtle">{t('col.revenue30')}</span>
           </div>
           <p className="mb-2 mt-0.5 text-subtle">{t('int.appsHelp')}</p>
-          <ul className="space-y-2">
+          {/* Scrolls inside the card, so many linked apps do not stretch the page. */}
+          <ul className="scrollbar-thin max-h-56 space-y-2 overflow-y-auto overscroll-contain pe-1">
             {groups.map((g) => (
               <li key={g.id} className="rounded-md border border-border bg-surface-2/40 p-2">
                 <div className="flex items-baseline gap-2">
