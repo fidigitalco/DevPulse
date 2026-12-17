@@ -7,9 +7,10 @@ import { useT } from '@/i18n/I18nProvider'
 export default function BillingPage() {
   const { settings, settingsError, reloadSettings } = useWorkspace()
   const { t } = useT()
+  const pro = settings?.plan.effective_plan === 'pro'
   return (
     <>
-      <PageHeader title={t('nav.billing')} description={t('bill.desc')} />
+      <PageHeader title={t('nav.billing')} description={settings && t(pro ? 'plan.titlePro' : 'bill.desc')} />
       <div className="mx-auto max-w-4xl">
         {settings ? (
           <PlanTab settings={settings} />

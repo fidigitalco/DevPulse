@@ -161,7 +161,7 @@ function Section({ section: s, label }: { section: ReportSection; label: (l: App
         {s.items.map((k, i) => (
           <Card key={i} className="p-4">
             <div className="text-2xs font-medium uppercase tracking-wider text-subtle">{label(k.label)}</div>
-            <div className="mt-1 text-xl font-semibold tabular text-fg">{formatValue(k.value, k.unit)}</div>
+            <div className="mt-1 text-xl font-semibold tabular text-fg">{formatValue(k.value, k.unit, lang.code)}</div>
             {k.sub && <div className="mt-0.5 text-2xs text-subtle">{label(k.sub)}</div>}
           </Card>
         ))}
