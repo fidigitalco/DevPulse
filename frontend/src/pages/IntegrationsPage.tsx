@@ -1,12 +1,13 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, CalendarClock, ExternalLink, Info, KeyRound, Link2Off, Lock, RefreshCw, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CalendarClock, ChevronRight, ExternalLink, Info, KeyRound, Link2Off, Lock, Pencil, RefreshCw, ShieldCheck } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DataSourcesInfo } from '@/components/DataSourcesInfo'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { AppIcon } from '@/components/ui/AppIcon'
 import { Badge, StatusBadge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
+import { Button, IconButton } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Field, Input, Select } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
@@ -17,7 +18,7 @@ import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
 import { formatDateTime, formatMoney, formatNumber, timeAgo } from '@/lib/format'
-import type { Application, Integration } from '@/lib/types'
+import type { Application, AppLink, Integration } from '@/lib/types'
 
 // Neutral monograms: DevPulse does not use third-party trademarks or logos.
 const MONOGRAM: Record<string, { text: string; color: string }> = {
@@ -107,6 +108,7 @@ function IntegrationCard({
   const toast = useToast()
   const [busy, setBusy] = useState<'sync' | 'disconnect' | null>(null)
   const [confirm, setConfirm] = useState(false)
+  const [showApps, setShowApps] = useState(false)
   const { t, tx } = useT()
   const m = MONOGRAM[i.provider] ?? { text: i.display_name.slice(0, 2).toUpperCase(), color: '#71717a' }
   const active = i.status === 'demo' || i.status === 'connected' || i.status === 'error'
@@ -148,14 +150,7 @@ function IntegrationCard({
     }
   }
 
-  // Provider apps grouped by the application they feed, biggest earner first.
-  const groups = Object.values(
-    i.app_links.reduce<Record<number, { id: number; name: string; revenue: number; subs: number; downloads: number; links: typeof i.app_links }>>((acc, l) => {
-      const g = (acc[l.application_id] ??= { id: l.application_id, name: l.application_name, revenue: l.revenue_30d_minor, subs: l.active_subscriptions, downloads: l.downloads_30d, links: [] })
-      g.links.push(l)
-      return acc
-    }, {}),
-  ).sort((a, b) => b.revenue - a.revenue || b.downloads - a.downloads || a.name.localeCompare(b.name))
+  const groups = groupLinks(i.app_links)
 
   const relink = async (linkId: number, appId: number) => {
     try {
@@ -245,63 +240,19 @@ function IntegrationCard({
           ))}
       </dl>
 
-      {live && i.app_links.length > 0 && (
-        <div className="border-t border-border px-4 py-3 text-xs">
-          <div className="flex items-baseline justify-between gap-2">
-            <h3 className="font-medium text-fg">
-              {t('int.apps')} <span className="font-normal text-subtle">({groups.length})</span>
-            </h3>
-            <span className="text-subtle">{t('col.revenue30')}</span>
-          </div>
-          <p className="mb-2 mt-0.5 text-subtle">{t('int.appsHelp')}</p>
-          {/* Scrolls inside the card, so many linked apps do not stretch the page. */}
-          <ul className="scrollbar-thin max-h-56 space-y-2 overflow-y-auto overscroll-contain pe-1">
-            {groups.map((g) => (
-              <li key={g.id} className="rounded-md border border-border bg-surface-2/40 p-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate font-medium text-fg">{g.name}</span>
-                  {g.downloads > 0 && (
-                    <span className="shrink-0 text-subtle">
-                      {formatNumber(g.downloads)} {t('series.downloads').toLowerCase()}
-                    </span>
-                  )}
-                  {g.subs > 0 && (
-                    <span className="shrink-0 text-subtle">
-                      {formatNumber(g.subs)} {t('col.activeSubs').toLowerCase()}
-                    </span>
-                  )}
-                  <span className="shrink-0 tabular-nums text-fg">{formatMoney(g.revenue, i.currency)}</span>
-                </div>
-                <ul className="mt-1.5 space-y-1">
-                  {g.links.map((l) => (
-                    <li key={l.id} className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-subtle" title={l.external_ref}>
-                        {l.external_name || l.external_ref}
-                      </span>
-                      <span className="w-40 shrink-0">
-                        <Select
-                          aria-label={t('int.linkTo', { name: l.external_name || l.external_ref })}
-                          value={l.application_id}
-                          onChange={(e) => relink(l.id, Number(e.target.value))}
-                          className="h-7 text-xs"
-                        >
-                          {!apps.some((a) => a.id === l.application_id) && (
-                            <option value={l.application_id}>{l.application_name}</option>
-                          )}
-                          {apps.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </Select>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {live && groups.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowApps(true)}
+          aria-haspopup="dialog"
+          className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-start text-xs transition-colors hover:bg-surface-2/60"
+        >
+          <span className="min-w-0 flex-1 font-medium text-fg">
+            {t('int.apps')} <span className="font-normal text-subtle">({groups.length})</span>
+          </span>
+          <span className="shrink-0 text-subtle">{t('common.viewDetails')}</span>
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-subtle rtl:rotate-180" aria-hidden />
+        </button>
       )}
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
@@ -348,6 +299,7 @@ function IntegrationCard({
           <span className="sr-only">{t('common.opensNewTab')}</span>
         </a>
       </div>
+      <LinkedAppsModal open={showApps} onClose={() => setShowApps(false)} integration={i} groups={groups} apps={apps} onRelink={relink} />
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}
@@ -362,6 +314,128 @@ function IntegrationCard({
         }}
       />
     </Card>
+  )
+}
+
+interface LinkGroup {
+  id: number
+  name: string
+  revenue: number
+  subs: number
+  downloads: number
+  links: AppLink[]
+}
+
+/** Provider apps grouped by the application they feed, biggest earner first. */
+function groupLinks(links: AppLink[]): LinkGroup[] {
+  const byApp = new Map<number, LinkGroup>()
+  for (const l of links) {
+    const g = byApp.get(l.application_id)
+    if (g) g.links.push(l)
+    else
+      byApp.set(l.application_id, {
+        id: l.application_id,
+        name: l.application_name,
+        revenue: l.revenue_30d_minor,
+        subs: l.active_subscriptions,
+        downloads: l.downloads_30d,
+        links: [l],
+      })
+  }
+  return [...byApp.values()].sort((a, b) => b.revenue - a.revenue || b.downloads - a.downloads || a.name.localeCompare(b.name))
+}
+
+/** One row per application; the application picker appears only for the row being edited. */
+function LinkedAppsModal({
+  open,
+  onClose,
+  integration: i,
+  groups,
+  apps,
+  onRelink,
+}: {
+  open: boolean
+  onClose: () => void
+  integration: Integration
+  groups: LinkGroup[]
+  apps: Application[]
+  onRelink: (linkId: number, appId: number) => Promise<void>
+}) {
+  const { t } = useT()
+  const [editing, setEditing] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const close = () => {
+    setEditing(null)
+    onClose()
+  }
+
+  const change = async (linkId: number, appId: number) => {
+    setSaving(true)
+    await onRelink(linkId, appId)
+    setSaving(false)
+    setEditing(null)
+  }
+
+  return (
+    <Modal open={open} onClose={close} title={`${i.display_name} · ${t('int.apps')} (${groups.length})`}>
+      <div className="flex justify-end pb-1 pe-11 text-xs text-subtle">{t('col.revenue30')}</div>
+      <ul className="divide-y divide-border text-xs">
+        {groups.map((g) => {
+          const app = apps.find((a) => a.id === g.id)
+          const stats = [
+            g.downloads > 0 && `${formatNumber(g.downloads)} ${t('series.downloads').toLowerCase()}`,
+            g.subs > 0 && `${formatNumber(g.subs)} ${t('col.activeSubs').toLowerCase()}`,
+          ].filter(Boolean)
+          return (
+            <li key={g.id} className="py-2.5">
+              <div className="flex items-center gap-3">
+                <AppIcon icon={app?.icon ?? 'box'} color={app?.color ?? '#71717a'} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium text-fg" title={g.name}>
+                    {g.name}
+                  </p>
+                  {stats.length > 0 && <p className="mt-0.5 text-subtle">{stats.join(' · ')}</p>}
+                </div>
+                <span className="shrink-0 tabular-nums text-fg">{formatMoney(g.revenue, i.currency)}</span>
+                <IconButton
+                  label={`${t('common.edit')}: ${g.name}`}
+                  aria-expanded={editing === g.id}
+                  onClick={() => setEditing(editing === g.id ? null : g.id)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </IconButton>
+              </div>
+              {editing === g.id && (
+                <div className="mt-2 space-y-3 rounded-md bg-surface-2/60 p-3">
+                  <p className="leading-relaxed text-subtle">{t('int.appsHelp')}</p>
+                  {g.links.map((l) => (
+                    <div key={l.id} className="space-y-1">
+                      <p className="truncate text-muted" title={l.external_ref}>
+                        {l.external_name && l.external_name !== l.external_ref ? `${l.external_name} · ${l.external_ref}` : l.external_ref}
+                      </p>
+                      <Select
+                        aria-label={t('int.linkTo', { name: l.external_name || l.external_ref })}
+                        value={l.application_id}
+                        disabled={saving}
+                        onChange={(e) => change(l.id, Number(e.target.value))}
+                      >
+                        {!app && <option value={l.application_id}>{l.application_name}</option>}
+                        {apps.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Modal>
   )
 }
 
