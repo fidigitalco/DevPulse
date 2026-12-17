@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router-dom'
+import { ProPage } from '@/components/audience/ProGate'
 import { AppShell } from '@/components/layout/AppShell'
 import { Logo } from '@/components/layout/Sidebar'
 import { Skeleton } from '@/components/ui/States'
@@ -28,6 +29,7 @@ const FeedbackPage = lazy(() => import('@/pages/FeedbackPage'))
 const AppReportsPage = lazy(() => import('@/pages/AppReportsPage'))
 const CrashesPage = lazy(() => import('@/pages/CrashesPage'))
 const LogsPage = lazy(() => import('@/pages/LogsPage'))
+const BillingPage = lazy(() => import('@/pages/BillingPage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
 const LandingPage = lazy(() => import('@/pages/LandingPage'))
 const AdminPage = lazy(() => import('@/pages/AdminPage'))
@@ -141,10 +143,10 @@ const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: page(<DashboardPage />) },
-          { path: 'revenue', element: page(<RevenuePage />) },
-          { path: 'subscriptions', element: page(<SubscriptionsPage />) },
-          { path: 'advertising', element: page(<AdvertisingPage />) },
-          { path: 'insights', element: page(<InsightsPage />) },
+          { path: 'revenue', element: page(<ProPage feature="revenue"><RevenuePage /></ProPage>) },
+          { path: 'subscriptions', element: page(<ProPage feature="subscriptions"><SubscriptionsPage /></ProPage>) },
+          { path: 'advertising', element: page(<ProPage feature="advertising"><AdvertisingPage /></ProPage>) },
+          { path: 'insights', element: page(<ProPage feature="insights"><InsightsPage /></ProPage>) },
           { path: 'users', element: page(<UsersPage />) },
           { path: 'app-reports', element: page(<AppReportsPage />) },
           { path: 'premium', element: page(<PremiumPage />) },
@@ -157,6 +159,7 @@ const router = createBrowserRouter([
           { path: 'applications/:id', element: page(<ApplicationDetailPage />) },
           { path: 'integrations', element: page(<IntegrationsPage />) },
           { path: 'settings', element: page(<SettingsPage />) },
+          { path: 'billing', element: page(<BillingPage />) },
           { path: 'help', element: page(<HelpPage />) },
           { path: 'admin', element: page(<AdminPage />) },
           { path: '*', element: <NotFoundPage /> },

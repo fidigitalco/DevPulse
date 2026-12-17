@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Notification, User, Workspace
+from app.plans import effective_plan
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +173,8 @@ def check_anomalies(db: Session, ws: Workspace, today: date | None = None) -> in
     from app.insights.rules import RuleBasedInsightProvider
 
     today = today or date.today()
+    if effective_plan(ws) != "pro":
+        return 0  # insights are part of Pro
     scope, ctx = _week_context(db, ws, today)
     if scope.is_demo or not scope.providers:
         return 0  # never alert on demo data
@@ -215,6 +218,8 @@ def send_weekly_digest(db: Session, ws: Workspace, today: date | None = None, fo
     user = db.get(User, ws.owner_id)
     if user is None:
         return False
+    if effective_plan(ws) != "pro":
+        return False  # the digest covers every application, which is part of Pro
     if not force and (today.weekday() != 0 or user.last_digest_on == today):
         return False
     _scope, ctx = _week_context(db, ws, today)

@@ -198,13 +198,13 @@ export default function ApplicationsPage() {
                 key: 'revenue',
                 header: t('col.revenue30'),
                 align: 'right',
-                cell: (a) => (a.connection_status === 'not_connected' ? <span className="text-subtle">—</span> : formatMoney(a.revenue_30d_minor, a.currency)),
+                cell: (a) => (a.locked ? <Badge>Pro</Badge> : a.connection_status === 'not_connected' ? <span className="text-subtle">—</span> : formatMoney(a.revenue_30d_minor, a.currency)),
               },
               {
                 key: 'subs',
                 header: t('col.activeSubs'),
                 align: 'right',
-                cell: (a) => (a.connection_status === 'not_connected' ? <span className="text-subtle">—</span> : formatNumber(a.active_subscriptions)),
+                cell: (a) => (a.locked ? <Badge>Pro</Badge> : a.connection_status === 'not_connected' ? <span className="text-subtle">—</span> : formatNumber(a.active_subscriptions)),
               },
               {
                 key: 'actions',
@@ -242,6 +242,7 @@ export default function ApplicationsPage() {
                             icon={<Filter className="h-3.5 w-3.5" />}
                             onClick={() => {
                               close()
+                              if (a.locked) return navigate('/billing')
                               setAppId(a.id)
                               navigate('/')
                             }}

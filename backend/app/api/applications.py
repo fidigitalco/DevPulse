@@ -16,6 +16,7 @@ from app.models import (
     SubscriptionSnapshot,
 )
 from app.periods import Period
+from app.plans import free_app_id
 from app.repositories.metrics import Scope, active_providers, demo_providers
 from app.schemas import ApplicationCreate, ApplicationOut, ApplicationUpdate
 from app.services.analytics import load_revenue, load_subscriptions
@@ -140,6 +141,7 @@ def _to_out(
     seen: dict[int, set[str]] | None = None,
     sdk: set[int] | None = None,
     live: dict[int, set[str]] | None = None,
+    free_app: int | None = None,
 ) -> ApplicationOut:
     if app.demo_profile:
         used = {STORE_PROVIDER[s] for s in app.demo_profile.get("stores", {})}
@@ -148,12 +150,17 @@ def _to_out(
         if live is None:
             live = _live_statuses(db, ws.id, app.id)
         status = _live_status(live.get(app.id, set()))
+    if free_app is None:
+        free_app = free_app_id(db, ws)
+    locked = free_app is not None and app.id != free_app
     p = Period(date.today() - timedelta(days=29), date.today())
     scope = Scope(
         workspace_id=ws.id, providers=providers, app_id=app.id, currency=ws.currency, demo_providers=demo
     )
-    revenue = load_revenue(db, scope, p).total.gross if status != "not_connected" else 0
-    subs = load_subscriptions(db, scope, Period(p.end, p.end)).active_end if status != "not_connected" else 0
+    revenue = load_revenue(db, scope, p).total.gross if status != "not_connected" and not locked else 0
+    subs = 0
+    if status != "not_connected" and not locked:
+        subs = load_subscriptions(db, scope, Period(p.end, p.end)).active_end
     if users is None:
         users = _user_counts(db, ws.id, app.id)
     total_users, active_users = users.get(app.id, (0, 0))
@@ -178,6 +185,7 @@ def _to_out(
         sdk_connected=app.id in sdk,
         admin_connector=bool(app.actions_url and app.actions_secret),
         active_users_30d=active_users,
+        locked=locked,
         currency=ws.currency,
         created_at=app.created_at,
     )
@@ -198,7 +206,8 @@ def list_applications(db: DB, ws: WS):
     seen = _seen_platforms(db, ws.id)
     sdk = _sdk_apps(db, ws.id)
     live = _live_statuses(db, ws.id)
-    return [_to_out(db, ws, a, providers, demo, users, seen, sdk, live) for a in apps]
+    free_app = free_app_id(db, ws)
+    return [_to_out(db, ws, a, providers, demo, users, seen, sdk, live, free_app) for a in apps]
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)

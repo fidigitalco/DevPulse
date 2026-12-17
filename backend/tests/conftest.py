@@ -28,7 +28,9 @@ os.environ.pop("SMTP_HOST", None)
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.auth.ratelimit import login_limiter  # noqa: E402
+from app.db import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
+from app.models import User, Workspace  # noqa: E402
 
 PASSWORD = "correct horse battery staple"
 USER_A = {"name": "Alice Example", "email": "alice@example.com", "password": PASSWORD}
@@ -38,6 +40,14 @@ def register(client: TestClient, name: str, email: str, password: str = PASSWORD
     res = client.post("/api/auth/register", json={"name": name, "email": email, "password": password})
     assert res.status_code == 201, res.text
     return res
+
+
+def set_plan(email: str, plan: str) -> None:
+    with SessionLocal() as db:
+        owner = db.query(User).filter(User.email == email).one()
+        for ws in db.query(Workspace).filter(Workspace.owner_id == owner.id):
+            ws.plan, ws.plan_until = plan, None
+        db.commit()
 
 
 def login(client: TestClient, email: str, password: str = PASSWORD):
@@ -69,6 +79,7 @@ def anon() -> Iterator[TestClient]:
 def client() -> Iterator[TestClient]:
     """Signed in as user A, with A's workspace reset to its initial demo state."""
     with TestClient(app) as c:
+        set_plan(USER_A["email"], "pro")  # most tests look at the whole workspace
         login(c, USER_A["email"])
         assert c.post("/api/demo/reset").status_code == 204
         yield c
@@ -84,7 +95,9 @@ def make_user() -> Iterator[Callable[[str], TestClient]]:
         c.__enter__()
         clients.append(c)
         # A random suffix: id(c) is reused once an earlier test's client is garbage-collected.
-        register(c, name, f"{name.lower().replace(' ', '.')}.{uuid.uuid4().hex[:12]}@example.com")
+        email = f"{name.lower().replace(' ', '.')}.{uuid.uuid4().hex[:12]}@example.com"
+        register(c, name, email)
+        set_plan(email, "pro")
         return c
 
     yield _make

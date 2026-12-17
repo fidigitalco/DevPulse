@@ -1,7 +1,35 @@
 import { useWorkspace } from '@/context/WorkspaceContext'
+import type { MessageKey } from '@/i18n/locales/en'
 import type { BreakdownItem, ProFeature } from '@/lib/types'
 
-export const PRO_FEATURES: ProFeature[] = ['users', 'premium', 'sources', 'feedback', 'crashes', 'logs', 'push']
+export const PRO_FEATURES: ProFeature[] = [
+  'revenue',
+  'subscriptions',
+  'advertising',
+  'insights',
+  'users',
+  'premium',
+  'sources',
+  'feedback',
+  'crashes',
+  'logs',
+  'push',
+]
+
+/** Name and description of each Pro module. */
+export const MODULE_TEXT: Record<ProFeature, { name: MessageKey; desc: MessageKey }> = {
+  revenue: { name: 'nav.revenue', desc: 'rev.desc' },
+  subscriptions: { name: 'nav.subscriptions', desc: 'subs.desc' },
+  advertising: { name: 'nav.advertising', desc: 'ads.desc' },
+  insights: { name: 'nav.insights', desc: 'ins.desc' },
+  users: { name: 'pro.module.users', desc: 'pro.desc.users' },
+  premium: { name: 'pro.module.premium', desc: 'pro.desc.premium' },
+  sources: { name: 'pro.module.sources', desc: 'pro.desc.sources' },
+  feedback: { name: 'pro.module.feedback', desc: 'pro.desc.feedback' },
+  crashes: { name: 'pro.module.crashes', desc: 'pro.desc.crashes' },
+  logs: { name: 'pro.module.logs', desc: 'pro.desc.logs' },
+  push: { name: 'pro.module.push', desc: 'pro.desc.push' },
+}
 
 export function useHasFeature(feature: ProFeature): boolean | undefined {
   const { settings } = useWorkspace()

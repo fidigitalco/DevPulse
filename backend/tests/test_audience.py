@@ -46,7 +46,31 @@ def _new_app(c, name="SDK App") -> tuple[int, str]:
     return app_id, sdk["ingest_key"]
 
 
+def test_free_plan_shows_one_application(client):
+    whole = client.get("/api/analytics/dashboard").json()
+    integrations = client.get("/api/integrations").json()
+    assert not any(a["locked"] for a in client.get("/api/applications").json())
+    _set_plan(client, "free")
+    apps = client.get("/api/applications").json()
+    opened = [a for a in apps if not a["locked"]]
+    locked = [a for a in apps if a["locked"]]
+    assert len(opened) == 1 and len(locked) > 1
+    assert all(a["revenue_30d_minor"] == 0 and a["active_subscriptions"] == 0 for a in locked)
+    assert client.get(f"/api/applications/{locked[0]['id']}").json()["locked"] is True
+    # Without a filter the dashboard is the free application's, not the whole workspace's.
+    free = client.get("/api/analytics/dashboard").json()
+    one = client.get("/api/analytics/dashboard", params={"app_id": opened[0]["id"]}).json()
+    assert free["kpis"] == one["kpis"] != whole["kpis"]
+    assert client.get("/api/analytics/dashboard", params={"app_id": locked[0]["id"]}).status_code == 402
+    assert client.get(f"/api/analytics/applications/{locked[0]['id']}").status_code == 402
+    assert client.get(f"/api/analytics/applications/{opened[0]['id']}").status_code == 200
+    for page in ("revenue", "subscriptions", "advertising", "insights"):
+        assert client.get(f"/api/analytics/{page}").status_code == 402, page
+    assert client.get("/api/integrations").status_code == 200 and integrations
+
+
 def test_free_plan_locks_pro_modules(client):
+    _set_plan(client, "free")
     assert client.get("/api/settings").json()["plan"]["effective_plan"] == "free"
     for path in (
         "/api/audience/users",
@@ -294,6 +318,61 @@ def test_billing_webhook_sets_plan(client, anon, monkeypatch):
         ws = db.get(Workspace, ws_id)
         ws.stripe_customer_id = ws.stripe_subscription_id = None
         db.commit()
+
+
+def test_prices_and_checkout(client, monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "pro_price_monthly", 1900)
+    assert client.get("/api/billing/prices").json() == [
+        {"interval": "month", "amount": 1900, "currency": "USD"}
+    ]
+    assert client.post("/api/billing/checkout", json={"interval": "month"}).status_code == 409
+
+    # With Stripe connected the amounts come from Stripe, not from the settings.
+    sent = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.append((req.url.path, dict(httpx.QueryParams(req.content.decode()))))
+        if req.url.path.startswith("/v1/prices/"):
+            yearly = req.url.path.endswith("price_y")
+            return httpx.Response(200, json={"unit_amount": 25000 if yearly else 2500, "currency": "eur"})
+        if req.url.path == "/v1/customers":
+            return httpx.Response(200, json={"id": "cus_9"})
+        return httpx.Response(200, json={"url": "https://checkout.stripe.com/x"})
+
+    monkeypatch.setattr(
+        "app.api.billing.make_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr("app.api.billing._price_cache", None)
+    monkeypatch.setattr(cfg, "billing_stripe_secret_key", "sk_test_x")
+    monkeypatch.setattr(cfg, "billing_stripe_price_id", "price_m")
+    assert client.post("/api/billing/checkout", json={"interval": "year"}).status_code == 409
+    monkeypatch.setattr(cfg, "billing_stripe_price_id_yearly", "price_y")
+    assert client.get("/api/billing/prices").json() == [
+        {"interval": "month", "amount": 2500, "currency": "EUR"},
+        {"interval": "year", "amount": 25000, "currency": "EUR"},
+    ]
+    ws_id = _ws_id(client)
+    try:
+        for body, price in (
+            ({"interval": "year"}, "price_y"),
+            ({"interval": "month"}, "price_m"),
+            (None, "price_m"),
+        ):
+            r = client.post("/api/billing/checkout", json=body)
+            assert r.json() == {"url": "https://checkout.stripe.com/x"}, r.text
+            assert sent[-1][1]["line_items[0][price]"] == price
+            assert sent[-1][1]["success_url"].endswith("/billing?billing=success")
+        with SessionLocal() as db:
+            ws = db.get(Workspace, ws_id)
+            ws.plan, ws.stripe_subscription_id = "pro", "sub_9"
+            db.commit()
+        assert client.post("/api/billing/checkout").status_code == 409
+    finally:
+        with SessionLocal() as db:
+            ws = db.get(Workspace, ws_id)
+            ws.plan, ws.stripe_customer_id, ws.stripe_subscription_id = "free", None, None
+            db.commit()
 
 
 def test_signature_rejects_old_timestamps():

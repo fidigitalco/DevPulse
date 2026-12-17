@@ -9,6 +9,7 @@ import { SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/compon
 import type { SeriesDef } from '@/components/charts/TrendChart'
 import { Waterfall } from '@/components/charts/Waterfall'
 import { InsightCard } from '@/components/InsightCard'
+import { UpgradeButton } from '@/components/audience/ProGate'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { NoDataState } from '@/components/NoDataState'
 import { AppIcon } from '@/components/ui/AppIcon'
@@ -21,6 +22,7 @@ import { useAnalytics, useMoneyFormatters } from '@/hooks/useAnalytics'
 import { useT } from '@/i18n/I18nProvider'
 import { OnboardingChecklist } from '@/onboarding/OnboardingChecklist'
 import { api } from '@/lib/api'
+import { useHasFeature } from '@/lib/audience'
 import { formatNumber, formatPercent, formatRange } from '@/lib/format'
 import type { BreakdownItem } from '@/lib/types'
 
@@ -31,7 +33,8 @@ export default function DashboardPage() {
   const theme = useChartTheme()
   const [mode, setMode] = useState<'total' | 'source'>('total')
   const { t, tx, lang } = useT()
-  const insights = useAnalytics((q) => api.insights({ ...q, lang: lang.code }))
+  const hasInsights = useHasFeature('insights')
+  const insights = useAnalytics((q) => (hasInsights ? api.insights({ ...q, lang: lang.code }) : Promise.resolve(undefined)), { refetchOn: hasInsights })
   const TOTAL_SERIES: SeriesDef[] = [
     { key: 'gross', label: t('series.gross'), slot: 0 },
     { key: 'net', label: t('series.net'), slot: 1 },
@@ -143,7 +146,12 @@ export default function DashboardPage() {
             }
           />
           <div className="grid gap-3 p-4 md:grid-cols-3">
-            {insights.loading ? (
+            {!hasInsights ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-3">
+                <p className="text-[13px] text-muted">{t('pro.lockedTitle', { module: t('nav.insights') })}</p>
+                <UpgradeButton />
+              </div>
+            ) : insights.loading ? (
               [0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)
             ) : insights.error ? (
               <p className="text-xs text-neg md:col-span-3">{insights.error.message}</p>

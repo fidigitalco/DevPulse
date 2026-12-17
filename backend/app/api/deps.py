@@ -141,8 +141,15 @@ class PeriodParams:
 
 
 def build_scope(db: Session, ws: Workspace, app_id: int | None) -> Scope:
+    from app.plans import free_app_id  # app.plans imports this module
+
     if app_id is not None:
         app = db.get(Application, app_id)
         if app is None or app.workspace_id != ws.id:
             raise HTTPException(404, "Application not found")
+    allowed = free_app_id(db, ws)
+    if allowed is not None:
+        if app_id is not None and app_id != allowed:
+            raise HTTPException(402, "The free plan shows one application. Upgrade to Pro to see the others.")
+        app_id = allowed
     return make_scope(db, ws.id, ws.currency, app_id)

@@ -25,6 +25,8 @@ import type {
   PlanInfo,
   BillingInvoice,
   BillingSubscription,
+  PlanPrice,
+  BillingInterval,
   PremiumData,
   PushCampaign,
   PushTarget,
@@ -267,7 +269,9 @@ export const api = {
   clearPushCredential: (appId: number) => request<SdkSettings>(`/api/applications/${appId}/push`, { method: 'DELETE' }),
 
   billing: () => request<PlanInfo>('/api/billing'),
-  checkout: () => request<{ url: string }>('/api/billing/checkout', { method: 'POST' }),
+  planPrices: () => request<PlanPrice[]>('/api/billing/prices'),
+  checkout: (interval: BillingInterval) =>
+    request<{ url: string }>('/api/billing/checkout', { method: 'POST', body: JSON.stringify({ interval }) }),
   billingPortal: () => request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
   billingSubscription: () =>
     request<{ subscription: BillingSubscription | null; invoices: BillingInvoice[] }>('/api/billing/subscription'),

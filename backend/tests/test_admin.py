@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
-from conftest import USER_A, login
+from conftest import USER_A, login, set_plan
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
@@ -47,6 +47,7 @@ def test_superadmin_flag_and_overview(superadmin, make_user):
 def test_workspace_list_search_and_plan_change(superadmin, make_user):
     buyer = make_user("Plan Buyer")
     email = buyer.get("/api/auth/me").json()["user"]["email"]
+    set_plan(email, "free")
     rows = superadmin.get("/api/admin/workspaces", params={"q": email.upper()}).json()
     assert len(rows) == 1
     row = rows[0]

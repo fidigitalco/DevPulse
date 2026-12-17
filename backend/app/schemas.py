@@ -186,6 +186,8 @@ class ApplicationOut(BaseModel):
     # feedback and reports through the app's own backend.
     admin_connector: bool = False
     active_users_30d: int = 0
+    # Outside the free plan's single application: its figures are hidden (sent as 0).
+    locked: bool = False
     currency: str
     created_at: Timestamp
 

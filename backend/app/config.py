@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     billing_stripe_secret_key: str = ""
     billing_stripe_price_id: str = ""
     billing_stripe_webhook_secret: str = ""
+    billing_stripe_price_id_yearly: str = ""  # optional second price, billed once a year
+    # Shown on the payment page until Stripe is connected (then Stripe's own prices are shown).
+    # In minor units (1900 = 19.00); 0 hides the price.
+    pro_price_monthly: int = 0
+    pro_price_yearly: int = 0
+    pro_price_currency: str = "USD"
     public_url: str = ""  # e.g. https://devpulse.example.com, for checkout return links
 
     # --- "Sign in with Google" for AdMob (optional). An OAuth client ("Web application") from a Google

@@ -2,19 +2,20 @@ import { Check, CreditCard, ExternalLink, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useSearchParams } from 'react-router-dom'
-import { UpgradeButton } from '@/components/audience/ProGate'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card, CardHeader } from '@/components/ui/Card'
+import { Segmented } from '@/components/ui/Segmented'
+import { Skeleton } from '@/components/ui/States'
 import { useToast } from '@/context/ToastContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useApi } from '@/hooks/useApi'
 import { useIsOwner } from '@/hooks/useIsOwner'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
-import { PRO_FEATURES } from '@/lib/audience'
+import { MODULE_TEXT, PRO_FEATURES } from '@/lib/audience'
 import { formatDate, formatMoney } from '@/lib/format'
-import type { BillingInvoice, BillingSubscription, SettingsPayload } from '@/lib/types'
+import type { BillingInterval, BillingInvoice, BillingSubscription, SettingsPayload } from '@/lib/types'
 
 const day = (iso: string | null | undefined) => (iso ? formatDate(iso.slice(0, 10), true) : '')
 
@@ -33,26 +34,47 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
   const [busy, setBusy] = useState(false)
   const plan = settings.plan
   const pro = plan.effective_plan === 'pro'
-  const owner = useIsOwner()
   const billed = plan.has_subscription && plan.billing_configured && !plan.managed_by_server
   const details = useApi(() => (billed ? api.billingSubscription() : Promise.resolve(undefined)), [billed, plan.plan_until])
   const [sub, setSub] = useState<BillingSubscription | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   useEffect(() => setSub(details.data?.subscription ?? null), [details.data])
   const renewal = day(sub?.current_period_end) || day(plan.plan_until)
+  const isOwner = useIsOwner()
+  const [interval, setInterval] = useState<BillingInterval>('month')
+  const [paying, setPaying] = useState(false)
+  const { data: prices, loading: pricesLoading } = useApi(() => api.planPrices(), [])
+  const monthly = prices?.find((p) => p.interval === 'month')
+  const yearly = prices?.find((p) => p.interval === 'year')
+  const price = interval === 'year' ? yearly : monthly
+  const saving = monthly && yearly ? Math.round((1 - yearly.amount / (monthly.amount * 12)) * 100) : 0
+  const currency = monthly?.currency ?? 'USD'
+
+  const pay = async () => {
+    setPaying(true)
+    try {
+      window.location.href = (await api.checkout(interval)).url
+    } catch (e) {
+      toast((e as Error).message, 'error')
+      setPaying(false)
+    }
+  }
 
   // Back from Stripe Checkout: the webhook may land a moment later, so reload once more.
   useEffect(() => {
     const result = params.get('billing')
     if (!result) return
+    const rest = new URLSearchParams(params)
+    rest.delete('billing')
+    setParams(rest, { replace: true })
     if (result === 'success') {
       toast(t('plan.thanks'))
       void reloadSettings()
-      const id = setTimeout(() => void reloadSettings(), 4000)
-      setParams({ tab: 'plan' }, { replace: true })
-      return () => clearTimeout(id)
+      // Not cleared on cleanup: removing the parameter above re-runs this effect.
+      setTimeout(() => void reloadSettings(), 4000)
+    } else if (result === 'cancelled') {
+      toast(t('bill.cancelled'))
     }
-    setParams({ tab: 'plan' }, { replace: true })
   }, [params, reloadSettings, setParams, t, toast])
 
   return (
@@ -99,9 +121,8 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
             <p className="text-xs text-subtle">{t('plan.grantedNoBilling')}</p>
           )}
           {details.error && <p className="text-xs text-neg">{details.error.message}</p>}
-          {!plan.managed_by_server && owner && (
+          {!plan.managed_by_server && isOwner && (
             <div className="flex flex-wrap gap-2">
-              {!pro && plan.billing_configured && <UpgradeButton />}
               {billed && (
                 <Button
                   loading={busy}
@@ -142,9 +163,6 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
               )}
             </div>
           )}
-          {!plan.billing_configured && !plan.managed_by_server && !pro && (
-            <p className="rounded-md border border-border bg-surface-2 p-2.5 text-xs text-subtle">{t('plan.selfHostHint')}</p>
-          )}
         </div>
       </Card>
       {billed && <PaymentHistory invoices={details.data?.invoices} loading={!details.data && !details.error} />}
@@ -162,11 +180,27 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
           void reloadSettings()
         }}
       />
+      {monthly && yearly && (
+        <div className="flex items-center justify-center gap-2 pt-2">
+          <Segmented
+            size="md"
+            label={t('nav.billing')}
+            value={interval}
+            onChange={setInterval}
+            options={[
+              { value: 'month', label: t('bill.monthly') },
+              { value: 'year', label: t('bill.yearly') },
+            ]}
+          />
+          {saving > 0 && <Badge tone="pos">{t('bill.save', { pct: saving })}</Badge>}
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Card className={!pro ? 'ring-1 ring-accent/30' : undefined}>
-          <CardHeader title="Free" description={t('plan.freeTagline')} />
+          <CardHeader title="Free" description={t('plan.f.analytics')} />
+          <p className="px-4 pt-3 text-3xl font-semibold tabular tracking-tight">{formatMoney(0, currency)}</p>
           <ul className="space-y-1.5 p-4 text-[13px] text-muted">
-            {(['plan.f.analytics', 'plan.f.integrations', 'plan.f.insights', 'plan.f.sdk'] as const).map((k) => (
+            {(['plan.f.analytics', 'plan.f.integrations', 'plan.f.sdk'] as const).map((k) => (
               <li key={k} className="flex items-center gap-2">
                 <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
                 {t(k)}
@@ -184,18 +218,49 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
             }
             description={t('plan.proTagline')}
           />
+          {pricesLoading ? (
+            <Skeleton className="mx-4 mt-3 h-9 w-32" />
+          ) : (
+            price && (
+              <p className="px-4 pt-3">
+                <span className="text-3xl font-semibold tabular tracking-tight">{formatMoney(price.amount, price.currency)}</span>{' '}
+                <span className="text-[13px] text-subtle">{t(interval === 'year' ? 'bill.perYear' : 'bill.perMonth')}</span>
+              </p>
+            )
+          )}
           <ul className="space-y-1.5 p-4 text-[13px] text-muted">
             <li className="flex items-center gap-2">
               <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
               {t('plan.everythingFree')}
             </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
+              {t('filter.allApps')}
+            </li>
             {PRO_FEATURES.map((f) => (
               <li key={f} className="flex items-center gap-2">
                 <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
-                {t(`pro.module.${f}`)}
+                {t(MODULE_TEXT[f].name)}
               </li>
             ))}
           </ul>
+          {!pro && !plan.managed_by_server && (
+            <div className="space-y-2 px-4 pb-4">
+              <Button
+                variant="primary"
+                className="w-full"
+                loading={paying}
+                disabled={!plan.billing_configured || !isOwner}
+                icon={<CreditCard className="h-3.5 w-3.5" aria-hidden />}
+                onClick={() => void pay()}
+              >
+                {t('pro.upgrade')}
+              </Button>
+              <p className="text-center text-2xs text-subtle">
+                {!plan.billing_configured ? t('bill.notReady') : !isOwner ? t('bill.ownerOnly') : t('bill.secure')}
+              </p>
+            </div>
+          )}
         </Card>
       </div>
     </div>

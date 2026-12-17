@@ -10,6 +10,7 @@ import { Waterfall } from '@/components/charts/Waterfall'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useIsOwner } from '@/hooks/useIsOwner'
 import { AppActionsCard } from '@/components/audience/AppActionsCard'
+import { LockedCard } from '@/components/audience/ProGate'
 import { SdkCard } from '@/components/audience/SdkCard'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlatformTags } from '@/components/PlatformTags'
@@ -124,7 +125,9 @@ export default function ApplicationDetailPage() {
             </dl>
           </Card>
         )}
-        {stats.error && !s ? (
+        {a?.locked ? (
+          <LockedCard title={t('pro.lockedTitle', { module: a.name })} description={t('plan.freeDesc')} />
+        ) : stats.error && !s ? (
           <Card>
             <ErrorState error={stats.error} onRetry={stats.reload} />
           </Card>

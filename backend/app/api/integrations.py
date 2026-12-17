@@ -28,6 +28,7 @@ from app.models import (
     WorkspaceMember,
 )
 from app.periods import Period
+from app.plans import free_app_id
 from app.repositories.metrics import Scope
 from app.schemas import AppLinkOut, AppLinkUpdate, ConnectBody, CredentialFieldOut, IntegrationOut, SyncRunOut
 from app.security import decrypt_credentials, encrypt_credentials
@@ -65,8 +66,14 @@ def _per_app(db, i: Integration, currency: str) -> tuple[dict[int, int], dict[in
 
 def _out(db, i: Integration) -> IntegrationOut:
     a = REGISTRY[i.provider]
-    currency = db.get(Workspace, i.workspace_id).currency
+    ws = db.get(Workspace, i.workspace_id)
+    currency = ws.currency
     revenue, subs, downloads = _per_app(db, i, currency)
+    free_app = free_app_id(db, ws)
+    if free_app is not None:  # the free plan shows the figures of one application
+        revenue, subs, downloads = (
+            {k: v for k, v in d.items() if k == free_app} for d in (revenue, subs, downloads)
+        )
     last = i.sync_runs[0] if i.sync_runs else None
     names = {}
     if i.app_links:

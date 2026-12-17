@@ -4,6 +4,7 @@ import {
   BellRing,
   Bug,
   CircleHelp,
+  CreditCard,
   Crown,
   Lock,
   MessageSquare,
@@ -49,10 +50,10 @@ const NAV: { title: MessageKey; items: NavItem[] }[] = [
   {
     title: 'nav.analytics',
     items: [
-      { to: '/revenue', label: 'nav.revenue', icon: BadgeDollarSign },
-      { to: '/subscriptions', label: 'nav.subscriptions', icon: Repeat },
-      { to: '/advertising', label: 'nav.advertising', icon: Megaphone },
-      { to: '/insights', label: 'nav.insights', icon: Lightbulb },
+      { to: '/revenue', label: 'nav.revenue', icon: BadgeDollarSign, feature: 'revenue' },
+      { to: '/subscriptions', label: 'nav.subscriptions', icon: Repeat, feature: 'subscriptions' },
+      { to: '/advertising', label: 'nav.advertising', icon: Megaphone, feature: 'advertising' },
+      { to: '/insights', label: 'nav.insights', icon: Lightbulb, feature: 'insights' },
     ],
   },
   {
@@ -78,6 +79,7 @@ const NAV: { title: MessageKey; items: NavItem[] }[] = [
     items: [
       { to: '/applications', label: 'nav.applications', icon: Smartphone },
       { to: '/integrations', label: 'nav.integrations', icon: Plug },
+      { to: '/billing', label: 'nav.billing', icon: CreditCard },
       { to: '/settings', label: 'nav.settings', icon: Settings },
       { to: '/help', label: 'nav.help', icon: CircleHelp },
       { to: '/admin', label: 'nav.admin', icon: ShieldCheck, superadmin: true },

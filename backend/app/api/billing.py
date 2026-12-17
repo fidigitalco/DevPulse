@@ -9,8 +9,10 @@ import hmac
 import json
 import time
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy import or_, select
 
 from app.api.deps import DB, WS, OwnerMembership
@@ -63,16 +65,58 @@ def _stripe(method: str, path: str, data: dict | None = None) -> dict:
     return resp.json()
 
 
+# Stripe's prices, kept for a few minutes: (read at, price ids, prices).
+_price_cache: tuple[float, tuple[str, str], list[dict]] | None = None
+PRICE_TTL = 600
+
+
+@router.get("/prices")
+def prices(_: WS):
+    """What Pro costs. With Stripe connected the amounts come from Stripe, so the page always
+    shows what will be charged; before that, the PRO_PRICE_* settings are shown."""
+    global _price_cache
+    cfg = get_settings()
+    if not cfg.billing_configured:
+        configured = (("month", cfg.pro_price_monthly), ("year", cfg.pro_price_yearly))
+        return [
+            {"interval": i, "amount": a, "currency": cfg.pro_price_currency.upper()}
+            for i, a in configured
+            if a > 0
+        ]
+    ids = (cfg.billing_stripe_price_id, cfg.billing_stripe_price_id_yearly)
+    if _price_cache and _price_cache[1] == ids and time.monotonic() - _price_cache[0] < PRICE_TTL:
+        return _price_cache[2]
+    out = []
+    for interval, price_id in zip(("month", "year"), ids, strict=True):
+        if price_id:
+            p = _stripe("GET", f"/prices/{price_id}")
+            out.append({"interval": interval, "amount": p["unit_amount"], "currency": p["currency"].upper()})
+    _price_cache = (time.monotonic(), ids, out)
+    return out
+
+
+class CheckoutIn(BaseModel):
+    interval: Literal["month", "year"] = "month"
+
+
 def _base_url(request: Request) -> str:
     return (get_settings().public_url or str(request.base_url)).rstrip("/")
 
 
 @router.post("/checkout")
-def checkout(request: Request, db: DB, owner: OwnerMembership):
+def checkout(request: Request, db: DB, owner: OwnerMembership, body: CheckoutIn | None = None):
     cfg = get_settings()
     if not cfg.billing_configured:
         raise HTTPException(409, "Billing is not configured on this server.")
+    price_id = cfg.billing_stripe_price_id
+    if body and body.interval == "year":
+        price_id = cfg.billing_stripe_price_id_yearly
+        if not price_id:
+            raise HTTPException(409, "Yearly billing is not configured on this server.")
     ws = owner.workspace
+    # A second checkout would start a second subscription and charge twice.
+    if ws.stripe_subscription_id and effective_plan(ws) == "pro":
+        raise HTTPException(409, "This workspace already has an active subscription.")
     if not ws.stripe_customer_id:
         customer = _stripe("POST", "/customers", {"name": ws.name, "metadata[workspace_id]": str(ws.id)})
         ws.stripe_customer_id = customer["id"]
@@ -85,11 +129,11 @@ def checkout(request: Request, db: DB, owner: OwnerMembership):
             "mode": "subscription",
             "customer": ws.stripe_customer_id,
             "client_reference_id": str(ws.id),
-            "line_items[0][price]": cfg.billing_stripe_price_id,
+            "line_items[0][price]": price_id,
             "line_items[0][quantity]": "1",
             "subscription_data[metadata][workspace_id]": str(ws.id),
-            "success_url": f"{base}/settings?tab=plan&billing=success",
-            "cancel_url": f"{base}/settings?tab=plan&billing=cancelled",
+            "success_url": f"{base}/billing?billing=success",
+            "cancel_url": f"{base}/billing?billing=cancelled",
         },
     )
     return {"url": session["url"]}
@@ -103,7 +147,7 @@ def portal(request: Request, owner: OwnerMembership):
     session = _stripe(
         "POST",
         "/billing_portal/sessions",
-        {"customer": ws.stripe_customer_id, "return_url": f"{_base_url(request)}/settings?tab=plan"},
+        {"customer": ws.stripe_customer_id, "return_url": f"{_base_url(request)}/billing"},
     )
     return {"url": session["url"]}
 

@@ -163,8 +163,8 @@ npm run build
   - **Notifications:** push campaigns through Firebase Cloud Messaging to everyone, premium,
     free or inactive users, with delivery counts.
   - **Account deletions:** counted with the reason the user gave.
-- **Plans:** Free keeps all store and revenue analytics. Pro unlocks the modules above. Billing
-  is optional, through Stripe Checkout and webhooks. On your own server, use
+- **Plans:** Free shows the dashboard of one application. Pro opens every application, the
+  revenue, subscription, advertising and insight pages, and the modules above. Billing is optional, through Stripe Checkout and webhooks. On your own server, use
   `python -m app.cli plan pro --workspace <id>` or `DEFAULT_PLAN=pro`. SDK data is collected on
   every plan.
 - **Operator panel (/admin):** set `SUPERADMIN_EMAILS` to your own email. You then see every

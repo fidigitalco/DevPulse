@@ -61,7 +61,12 @@ export interface ServerFeatures {
   sync_interval_hours: number
 }
 
-export type ProFeature = 'users' | 'premium' | 'sources' | 'feedback' | 'crashes' | 'logs' | 'push'
+export type ProFeature =
+  | 'revenue'
+  | 'subscriptions'
+  | 'advertising'
+  | 'insights'
+  | 'users' | 'premium' | 'sources' | 'feedback' | 'crashes' | 'logs' | 'push'
 
 export interface PlanInfo {
   plan: 'free' | 'pro'
@@ -97,6 +102,15 @@ export interface BillingInvoice {
   pdf: string | null
 }
 
+export type BillingInterval = 'month' | 'year'
+
+export interface PlanPrice {
+  interval: BillingInterval
+  /** Minor units. */
+  amount: number
+  currency: string
+}
+
 export interface SettingsPayload {
   user: User
   workspace: Workspace
@@ -125,6 +139,8 @@ export interface Application {
   active_subscriptions: number
   users: number
   active_users_30d: number
+  /** Not the free plan's one application: its figures are hidden. */
+  locked: boolean
   currency: string
   created_at: string
 }

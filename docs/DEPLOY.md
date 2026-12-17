@@ -81,7 +81,9 @@ stored credentials (unless you set `DEVPULSE_SECRET_KEY`).
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS`, `SMTP_SSL` | empty | Optional e-mail delivery. |
 | `INSIGHTS_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | `rules` | Set `anthropic` and a key for AI insights (paid API). |
 | `DEFAULT_PLAN` | `free` | `pro` unlocks every module for every workspace (self-hosting). Otherwise `python -m app.cli plan pro --workspace <id>`. |
-| `BILLING_STRIPE_SECRET_KEY`, `BILLING_STRIPE_PRICE_ID`, `BILLING_STRIPE_WEBHOOK_SECRET`, `PUBLIC_URL` | empty | Optional Stripe Checkout for the Pro plan; webhook at `/api/billing/webhook`. |
+| `BILLING_STRIPE_SECRET_KEY`, `BILLING_STRIPE_PRICE_ID`, `BILLING_STRIPE_WEBHOOK_SECRET`, `PUBLIC_URL` | empty | Optional Stripe Checkout for the Pro plan; webhook at `/api/billing/webhook` (events `checkout.session.completed` and `customer.subscription.*`). |
+| `BILLING_STRIPE_PRICE_ID_YEARLY` | empty | Optional yearly price; adds the monthly/yearly switch on the payment page. |
+| `PRO_PRICE_MONTHLY`, `PRO_PRICE_YEARLY`, `PRO_PRICE_CURRENCY` | `0`, `0`, `USD` | Prices in minor units (1900 = 19.00), shown on the payment page only until Stripe is connected. After that the amounts come from Stripe. |
 | `LOG_RETENTION_DAYS`, `EVENT_RETENTION_DAYS`, `CRASH_RETENTION_DAYS` | `30`, `180`, `90` | How long SDK logs, events and crashes are kept. |
 
 The full list with comments is in `backend/.env.example`.

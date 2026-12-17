@@ -69,17 +69,17 @@ const en: LandingContent = {
   },
   pricing: {
     title: 'Simple plans',
-    desc: 'Revenue analytics are free. Pay only for the audience and quality modules.',
+    desc: 'Start free with one app. Pro opens your whole store.',
     free: {
       name: 'Free',
-      tagline: 'Everything about money',
-      items: ['Dashboard, Revenue, Subscriptions, Advertising', 'Insights', 'All five integrations', 'Unlimited apps', 'E-mail alerts and weekly digest'],
+      tagline: 'A first look, with one app',
+      items: ['Dashboard of one app', 'All five integrations', 'SDK data is collected from day one'],
       cta: 'Start free',
     },
     pro: {
       name: 'Pro',
       tagline: 'Money plus the people behind it',
-      items: ['Everything in Free', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications', 'SDK data is collected on every plan'],
+      items: ['Everything in Free, for all your apps', 'Revenue, Subscriptions, Advertising', 'Insights, e-mail alerts and weekly digest', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications', 'SDK data is collected on every plan'],
       cta: 'Try it with demo data',
       badge: 'Most popular',
     },
@@ -144,17 +144,17 @@ const az: LandingContent = {
   },
   pricing: {
     title: 'Sadə planlar',
-    desc: 'Gəlir analitikası pulsuzdur. Yalnız auditoriya və keyfiyyət modulları üçün ödəyirsən.',
+    desc: 'Bir tətbiqlə pulsuz başla. Pro bütün mağazanı açır.',
     free: {
       name: 'Pulsuz',
-      tagline: 'Pulla bağlı hər şey',
-      items: ['İdarə paneli, Gəlir, Abunələr, Reklam', 'Təhlillər', 'Beş inteqrasiyanın hamısı', 'Limitsiz tətbiq', 'E-poçt xəbərdarlıqları və həftəlik xülasə'],
+      tagline: 'Bir tətbiqlə ilk tanışlıq',
+      items: ['Bir tətbiqin idarə paneli', 'Beş inteqrasiyanın hamısı', 'SDK məlumatları ilk gündən toplanır'],
       cta: 'Pulsuz başla',
     },
     pro: {
       name: 'Pro',
       tagline: 'Pul və onun arxasındakı insanlar',
-      items: ['Pulsuz plandakı hər şey', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loglar, Rəylər', 'Push bildirişləri', 'SDK məlumatları bütün planlarda toplanır'],
+      items: ['Pulsuz plandakı hər şey, bütün tətbiqlər üçün', 'Gəlir, Abunələr, Reklam', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loglar, Rəylər', 'Push bildirişləri', 'SDK məlumatları bütün planlarda toplanır'],
       cta: 'Demo məlumatlarla sına',
       badge: 'Ən populyar',
     },
