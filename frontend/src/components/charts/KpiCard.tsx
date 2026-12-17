@@ -14,7 +14,9 @@ export function KpiCard({ kpi, currency, period }: { kpi: Kpi; currency: string;
   const theme = useChartTheme()
   const { t, tx } = useT()
   const label = tx(`kpi.${kpi.key}`, kpi.label)
-  const ch = kpi.change_pct
+  // From zero there is no percentage, but there is a change: say "new" (or a drop to zero).
+  const fromZero = kpi.change_pct === null && kpi.previous === 0 && !!kpi.value
+  const ch = fromZero ? Math.sign(kpi.value!) : kpi.change_pct
   const flat = ch === null || Math.abs(ch) < 0.0005
   const good = !flat && (INVERTED.has(kpi.key) ? ch! < 0 : ch! > 0)
   const Icon = flat ? Minus : ch! > 0 ? ArrowUpRight : ArrowDownRight
@@ -36,7 +38,7 @@ export function KpiCard({ kpi, currency, period }: { kpi: Kpi; currency: string;
           title={t('kpi.prevTitle', { range: prevLabel, value: prevValue })}
         >
           <Icon className="h-3 w-3" aria-hidden />
-          <span>{formatChange(ch, kpi.unit)}</span>
+          <span>{fromZero ? t('kpi.new') : formatChange(ch, kpi.unit)}</span>
           <span className="sr-only">
             {t(flat ? 'kpi.noChange' : good ? 'kpi.good' : 'kpi.bad')} {t('kpi.srVs', { value: prevValue })}
           </span>

@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Skeleton } from '@/components/ui/States'
 import { useAppLabel } from '@/hooks/useAppLabel'
 import { useT } from '@/i18n/I18nProvider'
-import { countryName, flag, platformLabel } from '@/lib/audience'
+import { countryCodeFromName, countryName, flag, localizeCountryText, platformLabel } from '@/lib/audience'
 import { formatBytes, formatNumber } from '@/lib/format'
 import type { AppProfileResponse } from '@/lib/types'
 
@@ -51,12 +51,14 @@ export function AppProfileSection({ data, loading }: { data: AppProfileResponse 
                 <dd className="min-w-0 truncate text-end text-fg">
                   {f.kind === 'country' && /^[A-Za-z]{2}$/.test(f.value) ? (
                     `${flag(f.value)} ${countryName(f.value, lang.code)}`
+                  ) : f.kind === 'country' && countryCodeFromName(f.value) ? (
+                    `${flag(countryCodeFromName(f.value))} ${countryName(countryCodeFromName(f.value), lang.code)}`
                   ) : f.kind === 'code' ? (
                     <code dir="ltr" className="text-xs">
                       {f.value}
                     </code>
                   ) : (
-                    f.value
+                    localizeCountryText(f.value, lang.code)
                   )}
                 </dd>
               </div>

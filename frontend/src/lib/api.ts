@@ -23,6 +23,8 @@ import type {
   LogsData,
   Page,
   PlanInfo,
+  BillingInvoice,
+  BillingSubscription,
   PremiumData,
   PushCampaign,
   PushTarget,
@@ -267,6 +269,10 @@ export const api = {
   billing: () => request<PlanInfo>('/api/billing'),
   checkout: () => request<{ url: string }>('/api/billing/checkout', { method: 'POST' }),
   billingPortal: () => request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
+  billingSubscription: () =>
+    request<{ subscription: BillingSubscription | null; invoices: BillingInvoice[] }>('/api/billing/subscription'),
+  billingCancel: () => request<{ subscription: BillingSubscription }>('/api/billing/cancel', { method: 'POST' }),
+  billingResume: () => request<{ subscription: BillingSubscription }>('/api/billing/resume', { method: 'POST' }),
 
   admin: {
     overview: () => request<AdminOverview>('/api/admin/overview'),

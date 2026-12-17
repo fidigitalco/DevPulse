@@ -51,6 +51,52 @@ export function countryName(code: string, locale: string): string {
   return (lang === 'az' && AZ_COUNTRIES[cc]) || englishName(cc)
 }
 
+let englishToCode: Map<string, string> | null = null
+
+/** ISO code for an English country name ("Egypt" → "EG"), or '' when the text is not one. */
+export function countryCodeFromName(name: string): string {
+  if (!englishToCode) {
+    englishToCode = new Map()
+    try {
+      const dn = new Intl.DisplayNames(['en'], { type: 'region' })
+      for (let a = 65; a <= 90; a++) {
+        for (let b = 65; b <= 90; b++) {
+          const cc = String.fromCharCode(a, b)
+          let n: string | undefined
+          try {
+            n = dn.of(cc)
+          } catch {
+            n = undefined
+          }
+          if (n && n !== cc) englishToCode.set(n.toLowerCase(), cc)
+        }
+      }
+    } catch {
+      /* no Intl region data: nothing to map */
+    }
+    // Common spellings apps send that differ from CLDR's.
+    for (const [n, cc] of [
+      ['usa', 'US'], ['united states of america', 'US'], ['uk', 'GB'], ['great britain', 'GB'],
+      ['england', 'GB'], ['russian federation', 'RU'], ['turkey', 'TR'], ['south korea', 'KR'],
+      ['korea, republic of', 'KR'], ['iran, islamic republic of', 'IR'], ['viet nam', 'VN'],
+      ['czech republic', 'CZ'], ['uae', 'AE'],
+    ] as const) {
+      if (!englishToCode.has(n)) englishToCode.set(n, cc)
+    }
+  }
+  return englishToCode.get(name.trim().toLowerCase()) ?? ''
+}
+
+/**
+ * Text an app sent, with an English country name ("Egypt", "United States") shown in the
+ * interface language; any other text is returned unchanged.
+ */
+export function localizeCountryText(text: string, locale: string): string {
+  if (!text || text.length > 60) return text
+  const cc = countryCodeFromName(text)
+  return cc ? countryName(cc, locale) : text
+}
+
 function englishName(cc: string): string {
   try {
     return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) ?? cc

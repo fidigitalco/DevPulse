@@ -108,6 +108,87 @@ def portal(request: Request, owner: OwnerMembership):
     return {"url": session["url"]}
 
 
+def _ts(v) -> str | None:
+    return datetime.fromtimestamp(v).isoformat() if v else None
+
+
+def _sub_period_end(sub: dict) -> int | None:
+    end = sub.get("current_period_end")
+    if end is None:
+        items = (sub.get("items") or {}).get("data") or []
+        end = max((i.get("current_period_end") or 0 for i in items), default=0) or None
+    return end
+
+
+def _subscription_out(sub: dict) -> dict:
+    items = (sub.get("items") or {}).get("data") or []
+    price = (items[0].get("price") if items else None) or {}
+    recurring = price.get("recurring") or {}
+    return {
+        "status": sub.get("status"),
+        "current_period_end": _ts(_sub_period_end(sub)),
+        "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
+        "cancel_at": _ts(sub.get("cancel_at")),
+        "trial_end": _ts(sub.get("trial_end")),
+        "amount_minor": price.get("unit_amount"),
+        "currency": (price.get("currency") or "").upper() or None,
+        "interval": recurring.get("interval"),
+        "interval_count": recurring.get("interval_count") or 1,
+    }
+
+
+def _invoice_out(inv: dict) -> dict:
+    return {
+        "id": inv.get("id"),
+        "number": inv.get("number"),
+        "created": _ts(inv.get("created")),
+        "amount_minor": inv.get("amount_paid") if inv.get("status") == "paid" else inv.get("amount_due"),
+        "currency": (inv.get("currency") or "").upper(),
+        "status": inv.get("status"),
+        "url": inv.get("hosted_invoice_url"),
+        "pdf": inv.get("invoice_pdf"),
+    }
+
+
+@router.get("/subscription")
+def subscription(ws: WS):
+    """The live Stripe subscription (renewal date, price, cancellation) and its payment history."""
+    if not get_settings().billing_configured or not ws.stripe_subscription_id:
+        return {"subscription": None, "invoices": []}
+    sub = _stripe("GET", f"/subscriptions/{ws.stripe_subscription_id}")
+    invoices: list[dict] = []
+    if ws.stripe_customer_id:
+        body = _stripe("GET", f"/invoices?customer={ws.stripe_customer_id}&limit=24")
+        invoices = [_invoice_out(i) for i in body.get("data") or [] if i.get("status") != "draft"]
+    return {"subscription": _subscription_out(sub), "invoices": invoices}
+
+
+def _set_cancel(db, owner, cancel: bool) -> dict:
+    ws = owner.workspace
+    if not get_settings().billing_configured or not ws.stripe_subscription_id:
+        raise HTTPException(409, "There is no subscription to manage.")
+    sub = _stripe(
+        "POST",
+        f"/subscriptions/{ws.stripe_subscription_id}",
+        {"cancel_at_period_end": "true" if cancel else "false"},
+    )
+    _apply_subscription(db, sub)
+    db.commit()
+    return {"subscription": _subscription_out(sub)}
+
+
+@router.post("/cancel")
+def cancel(db: DB, owner: OwnerMembership):
+    """Cancel at the end of the paid period: Pro stays until then."""
+    return _set_cancel(db, owner, True)
+
+
+@router.post("/resume")
+def resume(db: DB, owner: OwnerMembership):
+    """Undo a cancellation that has not taken effect yet."""
+    return _set_cancel(db, owner, False)
+
+
 def verify_signature(payload: bytes, header: str, secret: str, now: float | None = None) -> bool:
     parts: dict[str, list[str]] = {}
     for item in header.split(","):

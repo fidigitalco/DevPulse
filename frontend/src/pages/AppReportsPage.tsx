@@ -15,6 +15,7 @@ import { useApi } from '@/hooks/useApi'
 import { useAppLabel } from '@/hooks/useAppLabel'
 import { useT } from '@/i18n/I18nProvider'
 import { api } from '@/lib/api'
+import { localizeCountryText } from '@/lib/audience'
 import { formatBytes, formatNumber, formatPercent } from '@/lib/format'
 import type { AppLabel, ReportSection, ReportUnit } from '@/lib/types'
 
@@ -30,9 +31,9 @@ export default function AppReportsPage() {
   )
 }
 
-function formatValue(v: number | string | null | undefined, unit: ReportUnit | undefined) {
+function formatValue(v: number | string | null | undefined, unit: ReportUnit | undefined, locale = 'en') {
   if (v === null || v === undefined) return '—'
-  if (typeof v === 'string' || unit === 'text') return String(v)
+  if (typeof v === 'string' || unit === 'text') return localizeCountryText(String(v), locale)
   if (unit === 'bytes') return formatBytes(v)
   if (unit === 'percent') return formatPercent(v)
   return formatNumber(v)
@@ -152,7 +153,7 @@ function ReportsContent() {
 }
 
 function Section({ section: s, label }: { section: ReportSection; label: (l: AppLabel | undefined) => string }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const theme = useChartTheme()
   if (s.type === 'kpis') {
     return (
@@ -219,7 +220,7 @@ function Section({ section: s, label }: { section: ReportSection; label: (l: App
           {s.items.map((x, i) => (
             <li key={i}>
               <div className="mb-1 flex justify-between gap-3 text-[13px]">
-                <span className="truncate text-fg">{label(x.label)}</span>
+                <span className="truncate text-fg">{localizeCountryText(label(x.label), lang.code)}</span>
                 <span className="shrink-0 tabular text-muted">
                   {formatValue(x.value, s.unit)}
                   {total > 0 && s.unit !== 'bytes' && <span className="ms-1.5 text-2xs text-subtle">{formatPercent(x.value / total, 0)}</span>}
@@ -257,7 +258,7 @@ function Section({ section: s, label }: { section: ReportSection; label: (l: App
                 <tr key={i} className="border-b border-border last:border-0">
                   {s.columns.map((c) => (
                     <td key={c.key} className={`px-4 py-2 text-muted ${c.align === 'right' ? 'text-end tabular' : ''}`}>
-                      {formatValue(r[c.key] as number | string | null, c.unit)}
+                      {formatValue(r[c.key] as number | string | null, c.unit, lang.code)}
                     </td>
                   ))}
                 </tr>

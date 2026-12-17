@@ -74,6 +74,29 @@ export interface PlanInfo {
   has_subscription: boolean
 }
 
+export interface BillingSubscription {
+  status: string
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+  cancel_at: string | null
+  trial_end: string | null
+  amount_minor: number | null
+  currency: string | null
+  interval: string | null
+  interval_count: number
+}
+
+export interface BillingInvoice {
+  id: string
+  number: string | null
+  created: string | null
+  amount_minor: number | null
+  currency: string
+  status: string
+  url: string | null
+  pdf: string | null
+}
+
 export interface SettingsPayload {
   user: User
   workspace: Workspace

@@ -43,6 +43,7 @@ from app.models import (
 )
 from app.security import CredentialDecryptError, decrypt_credentials, encrypt_credentials
 from app.services.ingestion import IngestStats, ingest_revenue
+from app.services.store_names import better_name, fill_store_names
 
 log = logging.getLogger(__name__)
 REVISION_DAYS = 3
@@ -182,10 +183,41 @@ def find_matching_app(
     return similar[0] if len(similar) == 1 else None
 
 
-def _remember_ids(app: Application, info: AppInfo) -> None:
-    """Keep the store ids and platforms a provider reports on the application it is linked to."""
+def _stray_web(db: Session, app: Application, provider: str) -> bool:
+    """Whether "web" on a store app is only the placeholder an older sync gave it.
+
+    Earlier syncs gave apps they created ``["web"]`` when the provider named no platform (AdMob
+    before it reported one), and the store platforms were added next to it later. It is stray
+    when the app was made by a store sync (or looks untouched), nothing web feeds it (no Stripe
+    link, no web SDK users) and the reporting provider is not a web one."""
+    if provider == "stripe" or "web" not in (app.platforms or []):
+        return False
+    if not {"ios", "android"} & set(app.platforms or []):
+        return False
+    if app.created_by == "stripe" or (app.created_by is None and app.category != "Uncategorized"):
+        return False
+    stripe_link = db.scalar(
+        select(AppLink.id)
+        .join(Integration, Integration.id == AppLink.integration_id)
+        .where(AppLink.application_id == app.id, Integration.provider == "stripe")
+        .limit(1)
+    )
+    if stripe_link is not None:
+        return False
+    web_user = db.scalar(
+        select(AppUser.id).where(AppUser.application_id == app.id, AppUser.platform == "web").limit(1)
+    )
+    return web_user is None
+
+
+def _remember_ids(app: Application, info: AppInfo, db: Session | None = None, provider: str = "") -> None:
+    """Keep the store ids, platforms and title a provider reports on the application it is linked to."""
     if info.bundle_id and not app.bundle_id:
         app.bundle_id = info.bundle_id
+    # Created under a package name ("com.droplio.game") but this provider knows the title.
+    title = better_name(app.name, info.name, app)
+    if title:
+        app.name = title
     known = list(app.store_ids or [])
     extra = [x for x in _ids(info) if x not in known and x != app.bundle_id]
     if extra:
@@ -195,6 +227,8 @@ def _remember_ids(app: Application, info: AppInfo) -> None:
         if app.created_by and platforms == ["web"]:
             platforms = []  # placeholder given when the creating provider named no platform
         platforms += [p for p in info.platforms if p not in platforms]
+        if db is not None and "web" not in info.platforms and _stray_web(db, app, provider):
+            platforms = [p for p in platforms if p != "web"]
         if platforms != app.platforms:
             app.platforms = platforms
 
@@ -222,7 +256,7 @@ def _resolve_app(
     _merge_duplicate(db, integration, link, info)
     app = db.get(Application, link.application_id)
     if app is not None:
-        _remember_ids(app, info)
+        _remember_ids(app, info, db, integration.provider)
     cache[ref] = link.application_id
     return link.application_id
 
@@ -526,6 +560,11 @@ def _run_live_sync(db: Session, integration: Integration, http: httpx.Client | N
         creds = load_credentials(integration)
         result = adapter.fetch(creds, start, end, http, fx=Converter(db, "USD"))
         stats = write_result(db, integration, result)
+        try:
+            with db.begin_nested():
+                fill_store_names(db, integration.workspace_id, http)
+        except Exception:  # noqa: BLE001 - names are cosmetic; the sync itself succeeded
+            log.warning("could not fill store names", exc_info=True)
         run.status = "succeeded"
         run.records_received, run.records_inserted, run.duplicates_skipped = (
             stats.received,
