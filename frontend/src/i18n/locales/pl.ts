@@ -1157,6 +1157,8 @@ const pl: Messages = {
   'feedback.repeatsHint': 'Ta sama wiadomość przyszła {n} razy — po raz pierwszy {date}',
   'feedback.resolve': 'Rozwiąż',
   'feedback.screenshots': 'Zrzuty ekranu · {n}',
+  'feedback.inApp': '{n} nowych w opiniach aplikacji {app}',
+  'feedback.openApp': 'Otwórz',
   'feedback.submissionsCount': '{n} zgłoszeń',
   'feedback.cat.feature': 'Prośba o funkcję',
   'feedback.cat.general': 'Ogólne',

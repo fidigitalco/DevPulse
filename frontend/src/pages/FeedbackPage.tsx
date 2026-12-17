@@ -93,7 +93,7 @@ function useChanged(onDone: () => void) {
 }
 
 function NativeFeedback({ onChanged }: { onChanged: () => void }) {
-  const { appId } = useFilters()
+  const { appId, setAppId } = useFilters()
   const { dataVersion } = useWorkspace()
   const { t } = useT()
   const [status, setStatus] = useState<FeedbackStatus | ''>('new')
@@ -102,6 +102,9 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
   const [remove, setRemove] = useState<FeedbackItem | null>(null)
   const res = useApi(() => api.feedback({ appId, status, category }), [appId, status, category, dataVersion, version])
   const d = res.data
+  // The sidebar badge also counts feedback kept by apps' own admin connectors; point to them here.
+  const badge = useApi(() => (appId ? Promise.resolve(undefined) : api.feedbackBadge()), [appId, version])
+  const elsewhere = badge.data?.apps ?? []
   const act = useChanged(() => {
     setVersion((v) => v + 1)
     onChanged()
@@ -138,6 +141,18 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
           </span>
         )}
       </div>
+      {elsewhere.length > 0 && (
+        <ul className="divide-y divide-border border-b border-border bg-accent/5">
+          {elsewhere.map((a) => (
+            <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+              <span className="text-fg">{t('feedback.inApp', { app: a.name, n: a.new })}</span>
+              <Button size="sm" onClick={() => setAppId(a.id)}>
+                {t('feedback.openApp')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {res.error && !d ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !d ? (

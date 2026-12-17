@@ -1148,6 +1148,8 @@ const fr: Messages = {
   'feedback.repeatsHint': 'Le même message a été envoyé {n} fois — d\'abord le {date}',
   'feedback.resolve': 'Résoudre',
   'feedback.screenshots': 'Captures · {n}',
+  'feedback.inApp': '{n} nouveaux dans les retours de {app}',
+  'feedback.openApp': 'Ouvrir',
   'feedback.submissionsCount': '{n} envois',
   'feedback.cat.feature': 'Demande de fonctionnalité',
   'feedback.cat.general': 'Général',

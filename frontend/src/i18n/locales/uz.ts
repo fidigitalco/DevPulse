@@ -1148,6 +1148,8 @@ const uz: Messages = {
   'feedback.repeatsHint': 'Bir xil xabar {n} marta yuborilgan — birinchi {date}',
   'feedback.resolve': 'Hal qilish',
   'feedback.screenshots': 'Skrinshotlar · {n}',
+  'feedback.inApp': '{app} ilovasining oʻz fikrlarida {n} ta yangi',
+  'feedback.openApp': 'Ochish',
   'feedback.submissionsCount': '{n} ta yuborilgan',
   'feedback.cat.feature': 'Funksiya soʻrovi',
   'feedback.cat.general': 'Umumiy',

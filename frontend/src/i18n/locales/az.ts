@@ -1148,6 +1148,8 @@ const az: Messages = {
   'feedback.repeatsHint': 'Eyni mesaj {n} dəfə göndərilib — ilk dəfə {date}',
   'feedback.resolve': 'Həll et',
   'feedback.screenshots': 'Ekran görüntüləri · {n}',
+  'feedback.inApp': '{app} tətbiqinin öz rəylərində {n} yeni',
+  'feedback.openApp': 'Aç',
   'feedback.submissionsCount': '{n} göndəriş',
   'feedback.cat.feature': 'Funksiya istəyi',
   'feedback.cat.general': 'Ümumi',

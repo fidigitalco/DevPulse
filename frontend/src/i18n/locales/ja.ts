@@ -1148,6 +1148,8 @@ const ja: Messages = {
   'feedback.repeatsHint': '同じメッセージが {n} 回送信されました — 初回 {date}',
   'feedback.resolve': '解決',
   'feedback.screenshots': 'スクリーンショット · {n}',
+  'feedback.inApp': '{app} のフィードバックに新着 {n} 件',
+  'feedback.openApp': '開く',
   'feedback.submissionsCount': '{n} 件の送信',
   'feedback.cat.feature': '機能リクエスト',
   'feedback.cat.general': '一般',

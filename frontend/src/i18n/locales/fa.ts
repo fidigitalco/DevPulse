@@ -1157,6 +1157,8 @@ const fa: Messages = {
   'feedback.repeatsHint': 'همین پیام {n} بار فرستاده شده — نخستین بار {date}',
   'feedback.resolve': 'حل کردن',
   'feedback.screenshots': 'تصاویر صفحه · {n}',
+  'feedback.inApp': '{n} مورد جدید در بازخوردهای {app}',
+  'feedback.openApp': 'باز کردن',
   'feedback.submissionsCount': '{n} ارسال',
   'feedback.cat.feature': 'درخواست ویژگی',
   'feedback.cat.general': 'عمومی',

@@ -1148,6 +1148,8 @@ const de: Messages = {
   'feedback.repeatsHint': 'Dieselbe Nachricht kam {n}-mal — zuerst am {date}',
   'feedback.resolve': 'Lösen',
   'feedback.screenshots': 'Screenshots · {n}',
+  'feedback.inApp': '{n} neu im eigenen Feedback von {app}',
+  'feedback.openApp': 'Öffnen',
   'feedback.submissionsCount': '{n} Einsendungen',
   'feedback.cat.feature': 'Funktionswunsch',
   'feedback.cat.general': 'Allgemein',

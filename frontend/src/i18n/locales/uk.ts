@@ -1148,6 +1148,8 @@ const uk: Messages = {
   'feedback.repeatsHint': 'Те саме повідомлення надіслано {n} разів — уперше {date}',
   'feedback.resolve': 'Вирішити',
   'feedback.screenshots': 'Знімки екрана · {n}',
+  'feedback.inApp': '{n} нових у відгуках застосунку {app}',
+  'feedback.openApp': 'Відкрити',
   'feedback.submissionsCount': '{n} надсилань',
   'feedback.cat.feature': 'Запит функції',
   'feedback.cat.general': 'Загальне',

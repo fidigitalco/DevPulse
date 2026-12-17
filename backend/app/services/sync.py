@@ -34,6 +34,7 @@ from app.models import (
     AppLink,
     AppUser,
     DailyAnalytics,
+    Feedback,
     Integration,
     IntegrationCredential,
     Notification,
@@ -303,6 +304,11 @@ def _merge_duplicate(db: Session, integration: Integration, link: AppLink, info:
     try:
         with db.begin_nested():
             move_link(db, integration, link, target.id)
+            # Feedback sent to the duplicate would otherwise be deleted with it (or, with foreign
+            # keys off, linger unseen while the sidebar still counts it).
+            db.execute(
+                update(Feedback).where(Feedback.application_id == app.id).values(application_id=target.id)
+            )
             db.flush()
             db.delete(app)
             db.flush()

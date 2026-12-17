@@ -1148,6 +1148,8 @@ const kk: Messages = {
   'feedback.repeatsHint': 'Бір хабар {n} рет жіберілген — алғаш {date}',
   'feedback.resolve': 'Шешу',
   'feedback.screenshots': 'Скриншоттар · {n}',
+  'feedback.inApp': '{app} қолданбасының өз пікірлерінде {n} жаңа',
+  'feedback.openApp': 'Ашу',
   'feedback.submissionsCount': '{n} жіберілім',
   'feedback.cat.feature': 'Мүмкіндік сұрауы',
   'feedback.cat.general': 'Жалпы',

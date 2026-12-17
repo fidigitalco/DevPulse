@@ -1148,6 +1148,8 @@ const ru: Messages = {
   'feedback.repeatsHint': 'Одно и то же сообщение отправлено {n} раз — впервые {date}',
   'feedback.resolve': 'Решить',
   'feedback.screenshots': 'Скриншоты · {n}',
+  'feedback.inApp': '{n} новых в отзывах приложения {app}',
+  'feedback.openApp': 'Открыть',
   'feedback.submissionsCount': '{n} отправок',
   'feedback.cat.feature': 'Запрос функции',
   'feedback.cat.general': 'Общее',

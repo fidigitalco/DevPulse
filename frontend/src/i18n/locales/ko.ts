@@ -1148,6 +1148,8 @@ const ko: Messages = {
   'feedback.repeatsHint': '같은 메시지가 {n}번 왔습니다 — 처음 {date}',
   'feedback.resolve': '해결',
   'feedback.screenshots': '스크린샷 · {n}',
+  'feedback.inApp': '{app} 자체 피드백에 새 항목 {n}개',
+  'feedback.openApp': '열기',
   'feedback.submissionsCount': '{n}건 제출',
   'feedback.cat.feature': '기능 요청',
   'feedback.cat.general': '일반',

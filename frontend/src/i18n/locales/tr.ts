@@ -1148,6 +1148,8 @@ const tr: Messages = {
   'feedback.repeatsHint': 'Aynı mesaj {n} kez gönderildi — ilk {date}',
   'feedback.resolve': 'Çöz',
   'feedback.screenshots': 'Ekran görüntüleri · {n}',
+  'feedback.inApp': '{app} uygulamasının kendi geri bildirimlerinde {n} yeni',
+  'feedback.openApp': 'Aç',
   'feedback.submissionsCount': '{n} gönderim',
   'feedback.cat.feature': 'Özellik isteği',
   'feedback.cat.general': 'Genel',

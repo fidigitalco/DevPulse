@@ -200,7 +200,7 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
           <CardHeader title="Free" description={t('plan.f.analytics')} />
           <p className="px-4 pt-3 text-3xl font-semibold tabular tracking-tight">{formatMoney(0, currency)}</p>
           <ul className="space-y-1.5 p-4 text-[13px] text-muted">
-            {(['plan.f.analytics', 'plan.f.integrations', 'plan.f.sdk'] as const).map((k) => (
+            {(['plan.f.integrations', 'plan.f.sdk'] as const).map((k) => (
               <li key={k} className="flex items-center gap-2">
                 <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
                 {t(k)}

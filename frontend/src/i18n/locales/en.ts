@@ -1203,6 +1203,8 @@ const en = {
   'feedback.repeatsHint': 'The same message was sent {n} times — first on {date}',
   'feedback.resolve': 'Resolve',
   'feedback.screenshots': 'Screenshots · {n}',
+  'feedback.inApp': '{n} new in {app}’s own feedback',
+  'feedback.openApp': 'Open',
   'feedback.submissionsCount': '{n} submissions',
   'feedback.cat.feature': 'Feature request',
   'feedback.cat.general': 'General',

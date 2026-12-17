@@ -1148,6 +1148,8 @@ const id: Messages = {
   'feedback.repeatsHint': 'Pesan yang sama dikirim {n} kali — pertama {date}',
   'feedback.resolve': 'Selesaikan',
   'feedback.screenshots': 'Tangkapan layar · {n}',
+  'feedback.inApp': '{n} baru di masukan milik {app}',
+  'feedback.openApp': 'Buka',
   'feedback.submissionsCount': '{n} kiriman',
   'feedback.cat.feature': 'Permintaan fitur',
   'feedback.cat.general': 'Umum',

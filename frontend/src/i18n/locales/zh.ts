@@ -1148,6 +1148,8 @@ const zh: Messages = {
   'feedback.repeatsHint': '同一条消息发送了 {n} 次——首次 {date}',
   'feedback.resolve': '解决',
   'feedback.screenshots': '截图 · {n}',
+  'feedback.inApp': '{app} 自有反馈中有 {n} 条新反馈',
+  'feedback.openApp': '打开',
   'feedback.submissionsCount': '{n} 次提交',
   'feedback.cat.feature': '功能请求',
   'feedback.cat.general': '一般',

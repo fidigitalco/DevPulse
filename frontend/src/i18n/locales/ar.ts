@@ -1157,6 +1157,8 @@ const ar: Messages = {
   'feedback.repeatsHint': 'أُرسلت الرسالة نفسها {n} مرات — أول مرة {date}',
   'feedback.resolve': 'حل',
   'feedback.screenshots': 'لقطات الشاشة · {n}',
+  'feedback.inApp': '{n} جديدة في ملاحظات {app}',
+  'feedback.openApp': 'فتح',
   'feedback.submissionsCount': '{n} إرسالات',
   'feedback.cat.feature': 'طلب ميزة',
   'feedback.cat.general': 'عام',

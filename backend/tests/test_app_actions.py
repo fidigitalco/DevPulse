@@ -88,7 +88,9 @@ def app_backend(monkeypatch):
         if path == "/logs" and req.method == "GET":
             level = req.url.params.get("level", "")
             rows = [x for x in Box.logs if not level or x["level"] == level]
-            return httpx.Response(200, json={"counts": {"ERROR": 1, "CRITICAL": 1}, "items": rows, "has_more": False})
+            return httpx.Response(
+                200, json={"counts": {"ERROR": 1, "CRITICAL": 1}, "items": rows, "has_more": False}
+            )
         if path == "/logs" and req.method == "DELETE":
             return httpx.Response(200, json={"deleted": len(Box.logs)})
         if path.startswith("/logs/"):
@@ -333,7 +335,11 @@ def test_app_feedback_and_badge(pro, anon, app_backend):  # noqa: F811
     d = pro.get(f"/api/feedback/app/{app_id}", params={"status": "new"}).json()
     assert d["supported"] and d["items"][0]["count"] == 2 and d["items"][0]["screenshots"]
     assert app_backend.calls[-1][1] == "/feedback"  # the query string is not part of the signed path
-    assert pro.get("/api/feedback/badge").json()["new"] >= 1
+    badge = pro.get("/api/feedback/badge").json()
+    assert badge["new"] >= 1
+    # The "All apps" list only holds DevPulse's own feedback: the badge names the app holding the rest.
+    assert any(a["id"] == app_id and a["new"] >= 1 for a in badge["apps"])
+    assert badge["new"] == badge["own"] + sum(a["new"] for a in badge["apps"])
     r = pro.post(f"/api/feedback/app/{app_id}/bulk", json={"ids": [2, 1], "status": "resolved"})
     assert r.json()["updated"] == 2
     assert pro.get(f"/api/feedback/app/{app_id}", params={"status": "new"}).json()["items"] == []
@@ -418,7 +424,11 @@ def test_app_logs(pro, anon, app_backend):  # noqa: F811
 
 def test_users_filter_by_country_and_sign_in(pro, anon):  # noqa: F811
     app_id, key = _new_app(pro, "Filters")
-    for uid, extra in (("a", {"country": "AZ", "auth_provider": "google"}), ("b", {"country": "TR"}), ("c", {})):
+    for uid, extra in (
+        ("a", {"country": "AZ", "auth_provider": "google"}),
+        ("b", {"country": "TR"}),
+        ("c", {}),
+    ):
         anon.post("/api/ingest/v1/identify", headers={"X-DevPulse-Key": key}, json={"user_id": uid, **extra})
 
     def ids(**params):

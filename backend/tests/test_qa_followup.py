@@ -3,13 +3,13 @@
 from datetime import datetime, timedelta
 
 import httpx
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.api import billing
 from app.config import get_settings
 from app.db import SessionLocal
 from app.integrations.base import AppInfo
-from app.models import Application, AppLink, Workspace
+from app.models import Application, AppLink, Feedback, Workspace
 from app.services import store_names
 from tests.test_audience import _ws_id
 from tests.test_live import mock_client
@@ -157,3 +157,47 @@ def test_subscription_details_and_cancel(client, monkeypatch):
 
 def test_subscription_without_billing_is_empty(client):
     assert client.get("/api/billing/subscription").json() == {"subscription": None, "invoices": []}
+
+
+# ------------------------------------------------------------- NEW-08 feedback of a merged duplicate
+def test_merging_a_duplicate_keeps_its_feedback(client, admob):  # noqa: F811
+    ws_id = _ws_id(client)
+    with SessionLocal() as db:
+        dup = Application(
+            workspace_id=ws_id,
+            name="CashSortPuzzle",
+            platforms=["ios"],
+            category="Uncategorized",
+            created_by="admob",
+        )
+        db.add(dup)
+        db.flush()
+        db.add(AppLink(integration_id=admob, external_ref="admob:ca-app-pub-9~4", external_name=dup.name,
+                       application_id=dup.id))  # fmt: skip
+        db.add(
+            Feedback(
+                workspace_id=ws_id,
+                application_id=dup.id,
+                message="Great game",
+                status="new",
+                created_at=datetime.now(),
+            )
+        )
+        db.commit()
+        dup_id = dup.id
+    r = client.post(
+        "/api/applications", json={"name": "Cash Sort", "platforms": ["ios"], "category": "Games"}
+    )
+    app_id = r.json()["id"]
+    with SessionLocal() as db:
+        db.get(Application, app_id).store_ids = ["123"]
+        db.commit()
+    assert (
+        _write(admob, "admob:ca-app-pub-9~4", AppInfo("CashSortPuzzle", ("ios",), None, ("123",))) == app_id
+    )
+    with SessionLocal() as db:
+        assert db.get(Application, dup_id) is None
+        assert db.scalars(select(Feedback.message).where(Feedback.application_id == app_id)).all() == [
+            "Great game"
+        ]
+    client.delete(f"/api/applications/{app_id}")

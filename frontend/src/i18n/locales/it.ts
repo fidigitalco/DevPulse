@@ -1157,6 +1157,8 @@ const it: Messages = {
   'feedback.repeatsHint': 'Lo stesso messaggio è arrivato {n} volte — la prima il {date}',
   'feedback.resolve': 'Risolvi',
   'feedback.screenshots': 'Screenshot · {n}',
+  'feedback.inApp': '{n} nuovi nei feedback di {app}',
+  'feedback.openApp': 'Apri',
   'feedback.submissionsCount': '{n} invii',
   'feedback.cat.feature': 'Richiesta di funzione',
   'feedback.cat.general': 'Generale',

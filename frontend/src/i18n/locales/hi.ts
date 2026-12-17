@@ -1157,6 +1157,8 @@ const hi: Messages = {
   'feedback.repeatsHint': 'यही संदेश {n} बार भेजा गया — पहली बार {date}',
   'feedback.resolve': 'हल करें',
   'feedback.screenshots': 'स्क्रीनशॉट · {n}',
+  'feedback.inApp': '{app} की अपनी प्रतिक्रियाओं में {n} नई',
+  'feedback.openApp': 'खोलें',
   'feedback.submissionsCount': '{n} सबमिशन',
   'feedback.cat.feature': 'फ़ीचर अनुरोध',
   'feedback.cat.general': 'सामान्य',

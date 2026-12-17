@@ -282,17 +282,24 @@ def app_feedback_delete(db: DB, ws: WS, app_id: int, body: FeedbackBulk):
 def feedback_badge(db: DB, ws: WS):
     """Unread feedback for the sidebar: DevPulse's own plus each app connector's "new" count."""
     if "feedback" not in PLAN_FEATURES[effective_plan(ws)]:
-        return {"new": 0}
+        return {"new": 0, "own": 0, "apps": []}
     from sqlalchemy import func, select
 
     from app.models import Feedback
 
-    total = db.scalar(
+    # Only feedback the Feedback page lists: of an application that still exists in this workspace.
+    own = db.scalar(
         select(func.count())
         .select_from(Feedback)
-        .where(Feedback.workspace_id == ws.id, Feedback.status == "new")
+        .where(
+            Feedback.workspace_id == ws.id,
+            Feedback.status == "new",
+            Feedback.application_id.in_(select(Application.id).where(Application.workspace_id == ws.id)),
+        )
     )
-    total = int(total or 0)
+    own = int(own or 0)
+    total = own
+    per_app: list[dict] = []
     apps = db.scalars(
         select(Application).where(
             Application.workspace_id == ws.id,
@@ -304,10 +311,13 @@ def feedback_badge(db: DB, ws: WS):
         if not app_actions.configured(app):
             continue
         try:
-            total += int((app_actions.feedback(app, "new").get("counts") or {}).get("new") or 0)
+            n = int((app_actions.feedback(app, "new").get("counts") or {}).get("new") or 0)
         except (ActionError, ValueError, TypeError):
             continue
-    return {"new": total}
+        if n:
+            total += n
+            per_app.append({"id": app.id, "name": app.name, "new": n})
+    return {"new": total, "own": own, "apps": per_app}
 
 
 # ------------------------------------------------------------------- logs from the app
@@ -324,9 +334,7 @@ def _logs_app(db, ws, app_id: int) -> Application:
 
 
 @router.get("/logs/app/{app_id}")
-def app_logs(
-    db: DB, ws: WS, app_id: int, level: LogLevel = "", q: str = "", before_id: int | None = None
-):
+def app_logs(db: DB, ws: WS, app_id: int, level: LogLevel = "", q: str = "", before_id: int | None = None):
     """The log the app keeps on its own server, when its connector offers it, in the shape of
     DevPulse's own log list."""
     app = _logs_app(db, ws, app_id)
