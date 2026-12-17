@@ -227,14 +227,15 @@ class AppStoreConnectAdapter(ProviderAdapter):
         downloads: dict[tuple[str, date], int] = defaultdict(int)
         sku_names: dict[str, str] = {}
         sku_platforms: dict[str, set[str]] = defaultdict(set)
+        sku_apple: dict[str, str] = {}  # app SKU -> Apple ID, from the sales report
         d = start
         while d <= min(end, date.today() - timedelta(days=1)):
             if time.monotonic() - issued > 900:  # tokens live 20 minutes
                 token, issued = self._token(credentials), time.monotonic()
             for i, row in enumerate(self._report(http, token, credentials, "SALES", "SUMMARY", "1_1", d)):
-                self._sales_row(row, i, d, result, downloads, sku_names, sku_platforms, fx)
+                self._sales_row(row, i, d, result, downloads, sku_names, sku_platforms, fx, sku_apple)
             for row in self._report(http, token, credentials, "SUBSCRIPTION", "SUMMARY", "1_4", d):
-                self._subscription_row(row, d, result, sku_names)
+                self._subscription_row(row, d, result, sku_names, sku_apple)
             d += timedelta(days=1)
         for (ref, day), n in downloads.items():
             result.analytics.append(NormalizedAnalyticsDay(ref, day, downloads=n))
@@ -258,6 +259,9 @@ class AppStoreConnectAdapter(ProviderAdapter):
         for ref in refs | set(store.ids):
             sku = ref.split(":", 1)[1]
             bundle_id, apple_id = store.ids.get(ref, (None, None))
+            # Without the apps API (key role too narrow) the sales report still gives the Apple ID,
+            # which AdMob reports as the iOS app's store id: enough to match the two.
+            apple_id = apple_id or sku_apple.get(sku)
             result.apps[ref] = AppInfo(
                 sku_names.get(sku, sku),
                 tuple(sorted(sku_platforms.get(sku, {"ios"}))),
@@ -375,7 +379,9 @@ class AppStoreConnectAdapter(ProviderAdapter):
             for day, metrics in totals.items():
                 out.days.setdefault((ref, day), {}).update(metrics)
 
-    def _sales_row(self, row, index, day, result, downloads, sku_names, sku_platforms, fx) -> None:
+    def _sales_row(
+        self, row, index, day, result, downloads, sku_names, sku_platforms, fx, sku_apple=None
+    ) -> None:
         ptype = (row.get("Product Type Identifier") or "").strip()
         sku = (row.get("SKU") or "").strip()
         parent = (row.get("Parent Identifier") or "").strip()
@@ -383,6 +389,9 @@ class AppStoreConnectAdapter(ProviderAdapter):
         if ptype in DOWNLOAD_TYPES:
             sku_names[sku] = row.get("Title") or sku
             sku_platforms[sku].add(PLATFORM_BY_TYPE.get(ptype, "ios"))
+            apple_id = (row.get("Apple Identifier") or "").strip()
+            if sku_apple is not None and apple_id and not parent:
+                sku_apple.setdefault(sku, apple_id)
             if units > 0:
                 downloads[(f"asc:{sku}", day)] += units
         app_sku = parent if ptype in IAP_TYPES and parent else sku
@@ -417,11 +426,13 @@ class AppStoreConnectAdapter(ProviderAdapter):
             )
         )
 
-    def _subscription_row(self, row, day, result, sku_names) -> None:
+    def _subscription_row(self, row, day, result, sku_names, sku_apple=None) -> None:
         name = (row.get("App Name") or "").strip()
         apple_id = (row.get("App Apple ID") or "").strip()
-        # Match the app to its SKU (from the sales report) by name; fall back to the Apple ID.
-        sku = next((s for s, n in sku_names.items() if n == name), None)
+        # Match the app to its SKU (from the sales report) by Apple ID, then by name; fall back to the
+        # Apple ID itself (which would otherwise give the same app a second link).
+        sku = next((s for s, a in (sku_apple or {}).items() if apple_id and a == apple_id), None)
+        sku = sku or next((s for s, n in sku_names.items() if n == name), None)
         ref = f"asc:{sku}" if sku else f"asc:{apple_id or name}"
         if not sku:
             sku_names.setdefault(ref.split(":", 1)[1], name or apple_id)

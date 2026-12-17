@@ -86,6 +86,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [syncing])
 
+  // The scheduler syncs in the background: when the tab comes back after a while, refetch so new
+  // applications and figures appear without a page reload.
+  useEffect(() => {
+    const loadedAt = Date.now()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - loadedAt > 5 * 60_000) setDataVersion((v) => v + 1)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [dataVersion])
+
   const theme = settings?.user.theme
   useEffect(() => {
     if (!theme) return

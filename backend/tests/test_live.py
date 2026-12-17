@@ -814,3 +814,41 @@ def test_live_apps_show_connected_with_revenue(client, http):
     client.post("/api/integrations/stripe/disconnect")
     apps = {a["id"]: a for a in client.get("/api/applications").json()}
     assert all(apps[a]["connection_status"] == "not_connected" for a in with_revenue)
+
+
+def test_app_store_apple_id_from_sales_matches_subscriptions_and_admob():
+    """QA 17.12 BUG-03: without the apps API, the sales report's Apple ID is the app's store id, and the
+    subscription report (whose app name can differ) joins the same app instead of adding a 2nd link."""
+    day = TODAY - timedelta(days=2)
+    cols = SALES_COLS
+    sales = _tsv(cols, [
+        {"SKU": "savedo-ios-001", "Title": "Save & Do", "Product Type Identifier": "1F", "Units": "5",
+         "Customer Price": "0", "Developer Proceeds": "0", "Customer Currency": "USD",
+         "Currency of Proceeds": "USD", "Apple Identifier": "6799036939"},
+        {"SKU": "savedo.monthly", "Title": "Monthly", "Product Type Identifier": "IAY", "Units": "1",
+         "Customer Price": "2.99", "Developer Proceeds": "2.54", "Customer Currency": "USD",
+         "Currency of Proceeds": "USD", "Parent Identifier": "savedo-ios-001", "Apple Identifier": "111"},
+    ])  # fmt: skip
+    subs = _tsv(["App Name", "App Apple ID", "Standard Subscription Duration", "Customer Price", "Customer Currency",
+                 "Developer Proceeds", "Proceeds Currency", "Active Standard Price Subscriptions"],
+                [{"App Name": "Save & Do: Daily Planner", "App Apple ID": "6799036939",
+                  "Standard Subscription Duration": "1 Month", "Customer Price": "2.99", "Customer Currency": "USD",
+                  "Developer Proceeds": "2.54", "Proceeds Currency": "USD",
+                  "Active Standard Price Subscriptions": "2"}])  # fmt: skip
+
+    def handler(req):
+        if req.url.path != "/v1/salesReports":
+            return httpx.Response(403, json={"errors": [{"detail": "Finance key"}]})
+        p = req.url.params
+        if p["filter[reportDate]"] != day.isoformat():
+            return httpx.Response(404, json={"errors": [{"detail": "no report"}]})
+        return httpx.Response(200, content=sales if p["filter[reportType]"] == "SALES" else subs)
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "issuer", "key_id": "KEY1", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, day - timedelta(days=1), day, mock_client(handler))
+    assert set(res.apps) == {"asc:savedo-ios-001"}
+    assert res.apps["asc:savedo-ios-001"].store_ids == ("6799036939",)
+    assert res.subscriptions[0].application_ref == "asc:savedo-ios-001"
