@@ -1,5 +1,6 @@
 import { useWorkspace } from '@/context/WorkspaceContext'
 import type { MessageKey } from '@/i18n/locales/en'
+import { REGION_NAMES } from '@/lib/regionNames'
 import type { BreakdownItem, ProFeature } from '@/lib/types'
 
 export const PRO_FEATURES: ProFeature[] = [
@@ -42,16 +43,6 @@ export function flag(code: string): string {
   return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
 }
 
-/** Azerbaijani names for common countries, used when the browser's Intl data has no "az" locale. */
-const AZ_COUNTRIES: Record<string, string> = {
-  AZ: 'Azərbaycan', TR: 'Türkiyə', US: 'Amerika Birləşmiş Ştatları', DE: 'Almaniya', RU: 'Rusiya',
-  GB: 'Birləşmiş Krallıq', BR: 'Braziliya', IN: 'Hindistan', FR: 'Fransa', JP: 'Yaponiya', GE: 'Gürcüstan',
-  UA: 'Ukrayna', KZ: 'Qazaxıstan', UZ: 'Özbəkistan', IR: 'İran', IT: 'İtaliya', ES: 'İspaniya', PL: 'Polşa',
-  NL: 'Niderland', CA: 'Kanada', CN: 'Çin', KR: 'Cənubi Koreya', AE: 'Birləşmiş Ərəb Əmirlikləri',
-  SA: 'Səudiyyə Ərəbistanı', ID: 'İndoneziya', PK: 'Pakistan', EG: 'Misir', MX: 'Meksika', AU: 'Avstraliya',
-  BY: 'Belarus', KG: 'Qırğızıstan', TM: 'Türkmənistan', TJ: 'Tacikistan', IL: 'İsrail', SE: 'İsveç',
-}
-
 const regionNames = new Map<string, Intl.DisplayNames | null>()
 
 /** Country name for an ISO 3166 code in the interface language (the code itself when unknown). */
@@ -59,11 +50,13 @@ export function countryName(code: string, locale: string): string {
   if (!code) return ''
   const cc = code.toUpperCase()
   const lang = locale.split(/[-_]/)[0].toLowerCase()
+  const own = REGION_NAMES[lang]?.[cc]
+  if (own) return own
   if (!regionNames.has(lang)) {
     let dn: Intl.DisplayNames | null = null
     try {
       dn = new Intl.DisplayNames([lang], { type: 'region', fallback: 'code' })
-      // Browsers without data for the language silently answer in English; use our list then.
+      // Browsers without data for the language silently answer in English.
       if (dn.resolvedOptions().locale.split('-')[0] !== lang) dn = null
     } catch {
       dn = null
@@ -76,7 +69,7 @@ export function countryName(code: string, locale: string): string {
   } catch {
     return cc // not a valid region code
   }
-  return (lang === 'az' && AZ_COUNTRIES[cc]) || englishName(cc)
+  return englishName(cc)
 }
 
 let englishToCode: Map<string, string> | null = null

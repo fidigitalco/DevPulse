@@ -99,6 +99,8 @@ def list_users(
     app_id: AppId = None,
     q: str = "",
     platform: str = "",
+    country: str = "",
+    provider: str = "",
     premium: bool | None = None,
     status: Literal["all", "active", "inactive", "blocked"] = "all",
     sort: Literal[
@@ -122,6 +124,12 @@ def list_users(
         )
     if platform:
         stmt = stmt.where(AppUser.platform == platform)
+    # The values the country and sign-in breakdowns count, "unknown" included.
+    for column, value in ((AppUser.country, country), (AppUser.auth_provider, provider)):
+        if value == "unknown":
+            stmt = stmt.where(or_(column.is_(None), column.in_(("", "unknown"))))
+        elif value:
+            stmt = stmt.where(column == value)
     if premium is True:
         stmt = stmt.where(_premium_clause(now))
     elif premium is False:

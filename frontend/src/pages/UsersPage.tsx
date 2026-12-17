@@ -47,9 +47,12 @@ function UsersContent() {
   const { appId } = useFilters()
   const { dataVersion } = useWorkspace()
   const { t, tx, lang } = useT()
-  const [q, setQ] = useState('')
-  const [query, setQuery] = useState('')
+  // /users?q=… opens the list on one account (the Logs page links here).
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '')
+  const [query, setQuery] = useState(q)
   const [platform, setPlatform] = useState('')
+  const [country, setCountry] = useState('')
+  const [provider, setProvider] = useState('')
   const [premium, setPremium] = useState('')
   const [status, setStatus] = useState<Status>('all')
   const [sort, setSort] = useState<Sort>('last_seen')
@@ -61,15 +64,20 @@ function UsersContent() {
     const id = setTimeout(() => setQuery(q), 300)
     return () => clearTimeout(id)
   }, [q])
-  useEffect(() => setPage(1), [appId, query, platform, premium, status, sort])
+  useEffect(() => setPage(1), [appId, query, platform, country, provider, premium, status, sort])
 
   const stats = useApi(() => api.audienceStats(appId), [appId, dataVersion, version])
   const deleted = useApi(() => api.deletedUsers(appId), [appId, dataVersion, version])
   const list = useApi(
-    () => api.audienceUsers({ app_id: appId, q: query, platform, premium, status, sort, page, per_page: 25 }),
-    [appId, query, platform, premium, status, sort, page, dataVersion, version],
+    () => api.audienceUsers({ app_id: appId, q: query, platform, country, provider, premium, status, sort, page, per_page: 25 }),
+    [appId, query, platform, country, provider, premium, status, sort, page, dataVersion, version],
   )
   const s = stats.data
+  // A country or sign-in method of the previous application may not exist in this one.
+  useEffect(() => {
+    setCountry('')
+    setProvider('')
+  }, [appId])
   const unknown = t('users.unknown')
   // Apps that report activity (saves, folders…) get those columns and sorts, like their own panel.
   const hasActivity = !!list.data?.items.some((u) => u.activity && Object.keys(u.activity).length > 0) || ['saves', 'folders', 'reminders', 'storage_bytes'].includes(sort)
@@ -218,6 +226,26 @@ function UsersContent() {
               <option value="web">Web</option>
             </Select>
           </div>
+          <div className="w-44">
+            <Select aria-label={t('users.colCountry')} value={country} onChange={(e) => setCountry(e.target.value)}>
+              <option value="">{t('users.allCountries')}</option>
+              {(s?.country ?? []).map((b) => (
+                <option key={b.key} value={b.key || 'unknown'}>
+                  {b.key ? `${flag(b.key)} ${countryName(b.key, lang.code)}` : unknown} ({formatNumber(b.users)})
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="w-44">
+            <Select aria-label={t('users.signIn')} value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="">{t('users.allSignIns')}</option>
+              {(s?.provider ?? []).map((b) => (
+                <option key={b.key} value={b.key || 'unknown'}>
+                  {providerLabel(b.key, unknown)} ({formatNumber(b.users)})
+                </option>
+              ))}
+            </Select>
+          </div>
           <div className="w-36">
             <Select aria-label={t('users.plan')} value={premium} onChange={(e) => setPremium(e.target.value)}>
               <option value="">{t('users.allPlans')}</option>
@@ -256,7 +284,7 @@ function UsersContent() {
             ))}
           </div>
         ) : list.data.items.length === 0 ? (
-          q || platform || premium || status !== 'all' ? (
+          q || platform || country || provider || premium || status !== 'all' ? (
             <EmptyState
               icon={<Users className="h-4 w-4" />}
               title={t('users.noMatch')}
@@ -268,6 +296,8 @@ function UsersContent() {
                     setQ('')
                     setQuery('')
                     setPlatform('')
+                    setCountry('')
+                    setProvider('')
                     setPremium('')
                     setStatus('all')
                   }}

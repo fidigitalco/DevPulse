@@ -3,7 +3,7 @@
 See app.services.app_actions for the protocol the app implements.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -308,6 +308,76 @@ def feedback_badge(db: DB, ws: WS):
         except (ActionError, ValueError, TypeError):
             continue
     return {"new": total}
+
+
+# ------------------------------------------------------------------- logs from the app
+LogLevel = Literal["", "debug", "info", "warning", "error", "critical"]
+
+
+def _logs_app(db, ws, app_id: int) -> Application:
+    if "logs" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The logs module is part of the Pro plan.")
+    app = db.get(Application, app_id)
+    if app is None or app.workspace_id != ws.id:
+        raise HTTPException(404, "Application not found")
+    return app
+
+
+@router.get("/logs/app/{app_id}")
+def app_logs(
+    db: DB, ws: WS, app_id: int, level: LogLevel = "", q: str = "", before_id: int | None = None
+):
+    """The log the app keeps on its own server, when its connector offers it, in the shape of
+    DevPulse's own log list."""
+    app = _logs_app(db, ws, app_id)
+    if not app_actions.configured(app):
+        return {"supported": False}
+    try:
+        data = app_actions.logs(app, level.upper(), q.strip()[:200], before_id)
+    except ActionError as e:
+        if e.code == "unsupported":
+            return {"supported": False}
+        _fail(e)
+    return {
+        "supported": True,
+        "counts": {str(k).lower(): n for k, n in (data.get("counts") or {}).items()},
+        "has_more": bool(data.get("has_more")),
+        "items": [
+            {
+                "id": x.get("id"),
+                "application": app.name,
+                "level": str(x.get("level") or "info").lower(),
+                "message": x.get("message") or "",
+                "context": x.get("endpoint") or "",
+                "data": {},
+                "platform": x.get("device") or "",
+                "app_version": "",
+                "user_id": None,
+                "user": x.get("user") or "",
+                "email": x.get("email") or "",
+                "at": x.get("at"),
+            }
+            for x in data.get("items") or []
+        ],
+    }
+
+
+@router.delete("/logs/app/{app_id}/{log_id}", status_code=204)
+def delete_app_log(db: DB, owner: OwnerMembership, app_id: int, log_id: int):
+    app = _logs_app(db, owner.workspace, app_id)
+    try:
+        app_actions.log_delete(app, log_id)
+    except ActionError as e:
+        _fail(e)
+
+
+@router.delete("/logs/app/{app_id}")
+def clear_app_logs(db: DB, owner: OwnerMembership, app_id: int, level: LogLevel = ""):
+    app = _logs_app(db, owner.workspace, app_id)
+    try:
+        return {"deleted": int(app_actions.logs_clear(app, level.upper()).get("deleted") or 0)}
+    except ActionError as e:
+        _fail(e)
 
 
 # ---------------------------------------------------------------- reports from the app

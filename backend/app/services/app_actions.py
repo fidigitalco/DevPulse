@@ -124,7 +124,9 @@ def call(
             raise ActionError("The app refused the signature. Check that both sides use the same secret.")
         if resp.status_code == 404 and path.startswith("/users/"):
             raise ActionError("The app has no such account any more.", 404)
-        if resp.status_code == 404 and path.startswith(("/campaigns", "/feedback", "/reports")):
+        if resp.status_code == 404 and path.startswith("/logs/"):
+            raise ActionError("This log entry no longer exists.", 404)
+        if resp.status_code == 404 and path.startswith(("/campaigns", "/feedback", "/reports", "/logs")):
             raise ActionError("The app's admin connector has no campaigns.", 404, "unsupported")
         raise ActionError(
             detail or f"The app answered HTTP {resp.status_code}.", 502, str(data.get("code") or "")
@@ -232,6 +234,21 @@ def feedback_status(app: Application, ids: list[int], status: str) -> dict:
 
 def feedback_delete(app: Application, ids: list[int]) -> dict:
     return call(app, "DELETE", "/feedback/bulk", {"ids": ids})
+
+
+# ---------------------------------------------------------------------------- logs
+def logs(app: Application, level: str = "", q: str = "", before_id: int | None = None) -> dict:
+    """The app's own log, newest first: {counts: {LEVEL: n}, items, has_more}."""
+    return call(app, "GET", "/logs", params={"level": level, "q": q, "before_id": before_id or ""})
+
+
+def log_delete(app: Application, log_id: int) -> dict:
+    return call(app, "DELETE", f"/logs/{log_id}")
+
+
+def logs_clear(app: Application, level: str = "") -> dict:
+    """Clear one level, or the whole log when ``level`` is empty."""
+    return call(app, "DELETE", "/logs", {"level": level})
 
 
 # ------------------------------------------------------------------------- reports

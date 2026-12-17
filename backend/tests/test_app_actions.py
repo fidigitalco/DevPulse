@@ -29,6 +29,11 @@ def app_backend(monkeypatch):
         fail: tuple[int, dict] | None = None
         campaigns: list[dict] = []
         feedback: list[dict] = []
+        logs: list[dict] = [
+            {"id": 2, "level": "CRITICAL", "message": "Down", "endpoint": "/api/x", "at": "2026-12-17T10:00:00Z"},
+            {"id": 1, "level": "ERROR", "message": "Boom", "endpoint": "", "user": "Ali", "email": "a@x.com",
+             "device": "iPhone", "at": "2026-12-17T09:00:00Z"},
+        ]  # fmt: skip
         no_campaigns = False
 
     def handler(req: httpx.Request):
@@ -80,6 +85,14 @@ def app_backend(monkeypatch):
                 if ids & set(g["ids"]):
                     g["status"] = body["status"]
             return httpx.Response(200, json={"status": body["status"], "updated": len(ids)})
+        if path == "/logs" and req.method == "GET":
+            level = req.url.params.get("level", "")
+            rows = [x for x in Box.logs if not level or x["level"] == level]
+            return httpx.Response(200, json={"counts": {"ERROR": 1, "CRITICAL": 1}, "items": rows, "has_more": False})
+        if path == "/logs" and req.method == "DELETE":
+            return httpx.Response(200, json={"deleted": len(Box.logs)})
+        if path.startswith("/logs/"):
+            return httpx.Response(200 if path == "/logs/1" else 404, json={})
         if path == "/reports":
             return httpx.Response(200, json={"reports": [{"key": "overview", "title": {"en": "Overview"}},
                                                          {"key": "funnel", "title": "Funnel", "filters": {"days": [7, 30]}}]})  # fmt: skip
@@ -384,3 +397,34 @@ def test_activity_properties_show_and_sort(pro, anon):  # noqa: F811
     assert items[0]["activity"] == {"saves": 40, "folders": 1, "storage_bytes": 40000}
     items = pro.get("/api/audience/users", params={"app_id": app_id, "sort": "storage_bytes"}).json()["items"]
     assert items[0]["external_id"] == "b"
+
+
+def test_app_logs(pro, anon, app_backend):  # noqa: F811
+    app_id, _uid = _setup(pro, anon, app_backend, "Logs app")
+    d = pro.get(f"/api/logs/app/{app_id}").json()
+    assert d["supported"] and d["counts"] == {"error": 1, "critical": 1}
+    assert [x["level"] for x in d["items"]] == ["critical", "error"] and d["items"][1]["email"] == "a@x.com"
+    assert len(pro.get(f"/api/logs/app/{app_id}", params={"level": "error"}).json()["items"]) == 1
+    assert pro.get(f"/api/logs/app/{app_id}", params={"level": "nope"}).status_code == 422
+    assert pro.delete(f"/api/logs/app/{app_id}/1").status_code == 204
+    assert pro.delete(f"/api/logs/app/{app_id}/9").status_code == 404
+    # A misspelt level must not clear everything.
+    assert pro.delete(f"/api/logs/app/{app_id}", params={"level": "nope"}).status_code == 422
+    assert pro.delete(f"/api/logs/app/{app_id}", params={"level": "error"}).json() == {"deleted": 2}
+    assert app_backend.calls[-1] == ("DELETE", "/logs", {"level": "ERROR"})
+    other, _ = _new_app(pro, "No connector logs")
+    assert pro.get(f"/api/logs/app/{other}").json() == {"supported": False}
+
+
+def test_users_filter_by_country_and_sign_in(pro, anon):  # noqa: F811
+    app_id, key = _new_app(pro, "Filters")
+    for uid, extra in (("a", {"country": "AZ", "auth_provider": "google"}), ("b", {"country": "TR"}), ("c", {})):
+        anon.post("/api/ingest/v1/identify", headers={"X-DevPulse-Key": key}, json={"user_id": uid, **extra})
+
+    def ids(**params):
+        r = pro.get("/api/audience/users", params={"app_id": app_id, **params})
+        return {u["external_id"] for u in r.json()["items"]}
+
+    assert ids(country="AZ") == {"a"} and ids(provider="google") == {"a"}
+    assert ids(provider="unknown") == {"b", "c"} and ids(country="unknown") == {"c"}
+    assert ids(country="TR", provider="google") == set()

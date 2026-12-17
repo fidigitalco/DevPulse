@@ -619,7 +619,7 @@ export interface CrashDetail extends CrashGroup {
   }[]
 }
 
-export type LogLevel = 'debug' | 'info' | 'warning' | 'error'
+export type LogLevel = 'debug' | 'info' | 'warning' | 'error' | 'critical'
 
 export interface LogItem {
   id: number
@@ -632,14 +632,19 @@ export interface LogItem {
   app_version: string
   user_id: number | null
   user: string
+  /** Only in an app's own log (admin connector). */
+  email?: string
   at: string
 }
 
 export interface LogsData {
-  counts: Record<LogLevel, number>
+  counts: Partial<Record<LogLevel, number>>
   items: LogItem[]
   has_more: boolean
 }
+
+/** The log an app keeps on its own server, read through its admin connector. */
+export type AppLogsData = ({ supported: true } & LogsData) | { supported: false }
 
 export type PushTarget = 'all' | 'premium' | 'free' | 'trial' | 'expiring' | 'never_pro' | 'inactive' | 'user'
 

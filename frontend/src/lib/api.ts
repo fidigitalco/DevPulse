@@ -21,6 +21,7 @@ import type {
   FeedbackData,
   FeedbackStatus,
   LogsData,
+  AppLogsData,
   Page,
   PlanInfo,
   BillingInvoice,
@@ -249,6 +250,11 @@ export const api = {
   deleteCrash: (id: number) => request<void>(`/api/crashes/${id}`, { method: 'DELETE' }),
   logs: (q: { appId: number | null; level?: string; q?: string; beforeId?: number }) =>
     request<LogsData>(`/api/logs?${params({ app_id: q.appId, level: q.level, q: q.q, before_id: q.beforeId })}`),
+  appLogs: (appId: number, q: { level?: string; q?: string; beforeId?: number }) =>
+    request<AppLogsData>(`/api/logs/app/${appId}?${params({ level: q.level, q: q.q, before_id: q.beforeId })}`),
+  deleteAppLog: (appId: number, id: number) => request<void>(`/api/logs/app/${appId}/${id}`, { method: 'DELETE' }),
+  clearAppLogs: (appId: number, level?: string) =>
+    request<{ deleted: number }>(`/api/logs/app/${appId}?${params({ level })}`, { method: 'DELETE' }),
   deleteLog: (id: number) => request<void>(`/api/logs/${id}`, { method: 'DELETE' }),
   clearLogs: (appId: number | null, level?: string) =>
     request<{ deleted: number }>(`/api/logs?${params({ app_id: appId, level })}`, { method: 'DELETE' }),
