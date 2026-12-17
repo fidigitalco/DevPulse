@@ -1,5 +1,6 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from 'react-router-dom'
+import { PageError } from '@/components/PageError'
 import { ProPage } from '@/components/audience/ProGate'
 import { AppShell } from '@/components/layout/AppShell'
 import { Logo } from '@/components/layout/Sidebar'
@@ -9,31 +10,32 @@ import { FiltersProvider } from '@/context/FiltersContext'
 import { ToastProvider } from '@/context/ToastContext'
 import { WorkspaceProvider } from '@/context/WorkspaceContext'
 import { I18nProvider, useT } from '@/i18n/I18nProvider'
+import { lazyPage } from '@/lib/lazyPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 
-const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
-const RevenuePage = lazy(() => import('@/pages/RevenuePage'))
-const SubscriptionsPage = lazy(() => import('@/pages/SubscriptionsPage'))
-const AdvertisingPage = lazy(() => import('@/pages/AdvertisingPage'))
-const InsightsPage = lazy(() => import('@/pages/InsightsPage'))
-const ApplicationsPage = lazy(() => import('@/pages/ApplicationsPage'))
-const ApplicationDetailPage = lazy(() => import('@/pages/ApplicationDetailPage'))
-const IntegrationsPage = lazy(() => import('@/pages/IntegrationsPage'))
-const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
-const AuthPage = lazy(() => import('@/pages/AuthPage'))
-const UsersPage = lazy(() => import('@/pages/UsersPage'))
-const PremiumPage = lazy(() => import('@/pages/PremiumPage'))
-const SourcesPage = lazy(() => import('@/pages/SourcesPage'))
-const PushPage = lazy(() => import('@/pages/PushPage'))
-const FeedbackPage = lazy(() => import('@/pages/FeedbackPage'))
-const AppReportsPage = lazy(() => import('@/pages/AppReportsPage'))
-const CrashesPage = lazy(() => import('@/pages/CrashesPage'))
-const LogsPage = lazy(() => import('@/pages/LogsPage'))
-const BillingPage = lazy(() => import('@/pages/BillingPage'))
-const HelpPage = lazy(() => import('@/pages/HelpPage'))
-const LandingPage = lazy(() => import('@/pages/LandingPage'))
-const AdminPage = lazy(() => import('@/pages/AdminPage'))
-const GuidePage = lazy(() => import('@/pages/GuidePage'))
+const DashboardPage = lazyPage(() => import('@/pages/DashboardPage'))
+const RevenuePage = lazyPage(() => import('@/pages/RevenuePage'))
+const SubscriptionsPage = lazyPage(() => import('@/pages/SubscriptionsPage'))
+const AdvertisingPage = lazyPage(() => import('@/pages/AdvertisingPage'))
+const InsightsPage = lazyPage(() => import('@/pages/InsightsPage'))
+const ApplicationsPage = lazyPage(() => import('@/pages/ApplicationsPage'))
+const ApplicationDetailPage = lazyPage(() => import('@/pages/ApplicationDetailPage'))
+const IntegrationsPage = lazyPage(() => import('@/pages/IntegrationsPage'))
+const SettingsPage = lazyPage(() => import('@/pages/SettingsPage'))
+const AuthPage = lazyPage(() => import('@/pages/AuthPage'))
+const UsersPage = lazyPage(() => import('@/pages/UsersPage'))
+const PremiumPage = lazyPage(() => import('@/pages/PremiumPage'))
+const SourcesPage = lazyPage(() => import('@/pages/SourcesPage'))
+const PushPage = lazyPage(() => import('@/pages/PushPage'))
+const FeedbackPage = lazyPage(() => import('@/pages/FeedbackPage'))
+const AppReportsPage = lazyPage(() => import('@/pages/AppReportsPage'))
+const CrashesPage = lazyPage(() => import('@/pages/CrashesPage'))
+const LogsPage = lazyPage(() => import('@/pages/LogsPage'))
+const BillingPage = lazyPage(() => import('@/pages/BillingPage'))
+const HelpPage = lazyPage(() => import('@/pages/HelpPage'))
+const LandingPage = lazyPage(() => import('@/pages/LandingPage'))
+const AdminPage = lazyPage(() => import('@/pages/AdminPage'))
+const GuidePage = lazyPage(() => import('@/pages/GuidePage'))
 
 function PageFallback() {
   const { t } = useT()
@@ -103,66 +105,76 @@ function PublicOnly({ children }: { children: ReactNode }) {
 
 const router = createBrowserRouter([
   {
-    // The landing page, also reachable when signed in.
-    path: 'welcome',
-    element: (
-      <Suspense fallback={<FullPageLoading />}>
-        <LandingPage />
-      </Suspense>
-    ),
-  },
-  {
-    // The integration guide for app developers, public so it can be shared before sign-up.
-    path: 'guide',
-    element: (
-      <Suspense fallback={<FullPageLoading />}>
-        <GuidePage />
-      </Suspense>
-    ),
-  },
-  {
-    path: 'login',
-    element: (
-      <PublicOnly>
-        <AuthPage mode="login" />
-      </PublicOnly>
-    ),
-  },
-  {
-    path: 'register',
-    element: (
-      <PublicOnly>
-        <AuthPage mode="register" />
-      </PublicOnly>
-    ),
-  },
-  {
-    element: <RequireAuth />,
+    errorElement: <PageError />,
     children: [
       {
-        element: <AppShell />,
+        // The landing page, also reachable when signed in.
+        path: 'welcome',
+        element: (
+          <Suspense fallback={<FullPageLoading />}>
+            <LandingPage />
+          </Suspense>
+        ),
+      },
+      {
+        // The integration guide for app developers, public so it can be shared before sign-up.
+        path: 'guide',
+        element: (
+          <Suspense fallback={<FullPageLoading />}>
+            <GuidePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'login',
+        element: (
+          <PublicOnly>
+            <AuthPage mode="login" />
+          </PublicOnly>
+        ),
+      },
+      {
+        path: 'register',
+        element: (
+          <PublicOnly>
+            <AuthPage mode="register" />
+          </PublicOnly>
+        ),
+      },
+      {
+        element: <RequireAuth />,
         children: [
-          { index: true, element: page(<DashboardPage />) },
-          { path: 'revenue', element: page(<ProPage feature="revenue"><RevenuePage /></ProPage>) },
-          { path: 'subscriptions', element: page(<ProPage feature="subscriptions"><SubscriptionsPage /></ProPage>) },
-          { path: 'advertising', element: page(<ProPage feature="advertising"><AdvertisingPage /></ProPage>) },
-          { path: 'insights', element: page(<ProPage feature="insights"><InsightsPage /></ProPage>) },
-          { path: 'users', element: page(<UsersPage />) },
-          { path: 'app-reports', element: page(<AppReportsPage />) },
-          { path: 'premium', element: page(<PremiumPage />) },
-          { path: 'sources', element: page(<SourcesPage />) },
-          { path: 'push', element: page(<PushPage />) },
-          { path: 'feedback', element: page(<FeedbackPage />) },
-          { path: 'crashes', element: page(<CrashesPage />) },
-          { path: 'logs', element: page(<LogsPage />) },
-          { path: 'applications', element: page(<ApplicationsPage />) },
-          { path: 'applications/:id', element: page(<ApplicationDetailPage />) },
-          { path: 'integrations', element: page(<IntegrationsPage />) },
-          { path: 'settings', element: page(<SettingsPage />) },
-          { path: 'billing', element: page(<BillingPage />) },
-          { path: 'help', element: page(<HelpPage />) },
-          { path: 'admin', element: page(<AdminPage />) },
-          { path: '*', element: <NotFoundPage /> },
+          {
+            element: <AppShell />,
+            children: [
+              {
+                errorElement: <PageError />,
+                children: [
+                  { index: true, element: page(<DashboardPage />) },
+                  { path: 'revenue', element: page(<ProPage feature="revenue"><RevenuePage /></ProPage>) },
+                  { path: 'subscriptions', element: page(<ProPage feature="subscriptions"><SubscriptionsPage /></ProPage>) },
+                  { path: 'advertising', element: page(<ProPage feature="advertising"><AdvertisingPage /></ProPage>) },
+                  { path: 'insights', element: page(<ProPage feature="insights"><InsightsPage /></ProPage>) },
+                  { path: 'users', element: page(<UsersPage />) },
+                  { path: 'app-reports', element: page(<AppReportsPage />) },
+                  { path: 'premium', element: page(<PremiumPage />) },
+                  { path: 'sources', element: page(<SourcesPage />) },
+                  { path: 'push', element: page(<PushPage />) },
+                  { path: 'feedback', element: page(<FeedbackPage />) },
+                  { path: 'crashes', element: page(<CrashesPage />) },
+                  { path: 'logs', element: page(<LogsPage />) },
+                  { path: 'applications', element: page(<ApplicationsPage />) },
+                  { path: 'applications/:id', element: page(<ApplicationDetailPage />) },
+                  { path: 'integrations', element: page(<IntegrationsPage />) },
+                  { path: 'settings', element: page(<SettingsPage />) },
+                  { path: 'billing', element: page(<BillingPage />) },
+                  { path: 'help', element: page(<HelpPage />) },
+                  { path: 'admin', element: page(<AdminPage />) },
+                  { path: '*', element: <NotFoundPage /> },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],

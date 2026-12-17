@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '@/lib/api'
 import { setFormatLocale, setFormatStrings } from '@/lib/format'
+import { reloadForNewVersion } from '@/lib/lazyPage'
 import { detectLanguage, findLanguage, LANGUAGES, STORAGE_KEY, type Language } from './languages'
 import en, { type MessageKey, type Messages } from './locales/en'
 
@@ -61,7 +62,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         setMessages(m.default)
         apply(lang)
       })
-      .catch(() => alive && setMessages(en))
+      .catch(() => {
+        if (alive && !reloadForNewVersion()) setMessages(en)
+      })
       .finally(() => alive && setReady(true))
     return () => {
       alive = false

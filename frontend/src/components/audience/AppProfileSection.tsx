@@ -44,6 +44,7 @@ export function AppProfileSection({ data, loading }: { data: AppProfileResponse 
       {!!p.fields?.length && (
         <dl className="grid gap-x-6 gap-y-1.5 text-[13px] sm:grid-cols-2">
           {p.fields
+            .map((f) => ({ ...f, value: label(f.value) }))
             .filter((f) => f.value)
             .map((f, i) => (
               <div key={i} className="flex justify-between gap-3">

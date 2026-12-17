@@ -369,7 +369,7 @@ export interface AppProfile {
   blocked?: boolean
   staff?: boolean
   stats?: { key: string; label: AppLabel; value: number }[]
-  fields?: { label: AppLabel; value: string; kind?: 'country' | 'code' | string }[]
+  fields?: { label: AppLabel; /** Plain text or one text per language ("On" / "Açıq"). */ value: AppLabel; kind?: 'country' | 'code' | string }[]
   sessions?: { platform: string; active: boolean; last_seen: string; count: number }[]
   devices?: { platform: string; active: boolean; first_seen?: string; last_seen: string; count: number }[]
   storage?: { total_bytes: number; files: number; parts: { label: AppLabel; bytes: number }[] }

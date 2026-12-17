@@ -88,7 +88,24 @@ export const UNREACHABLE = 'Cannot reach the DevPulse API. Start the backend (uv
 /** Dispatched on window when the API answers 401: the session is missing, expired or revoked. */
 export const UNAUTHORIZED_EVENT = 'devpulse:unauthorized'
 
+/** Waits between attempts: together they cover the few seconds the server needs to restart. */
+const RETRY_DELAYS = [1000, 2000, 4000]
+
+/** Reads are retried while the server is unreachable (a deploy, a network blip); writes never are. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const read = !init?.method || init.method === 'GET'
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(path, init)
+    } catch (e) {
+      const unreachable = e instanceof ApiError && e.status === 0
+      if (!read || !unreachable || attempt >= RETRY_DELAYS.length) throw e
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS[attempt]))
+    }
+  }
+}
+
+async function requestOnce<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${BASE}${path}`, {

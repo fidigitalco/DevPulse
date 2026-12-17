@@ -155,13 +155,15 @@ function ReportsContent() {
 function Section({ section: s, label }: { section: ReportSection; label: (l: AppLabel | undefined) => string }) {
   const { t, lang } = useT()
   const theme = useChartTheme()
+  // A cell may hold one text per language, like a label.
+  const resolve = (v: unknown) => (v && typeof v === 'object' ? label(v as AppLabel) : (v as number | string | null | undefined))
   if (s.type === 'kpis') {
     return (
       <div className="grid grid-cols-2 gap-3 lg:col-span-2 lg:grid-cols-4">
         {s.items.map((k, i) => (
           <Card key={i} className="p-4">
             <div className="text-2xs font-medium uppercase tracking-wider text-subtle">{label(k.label)}</div>
-            <div className="mt-1 text-xl font-semibold tabular text-fg">{formatValue(k.value, k.unit, lang.code)}</div>
+            <div className="mt-1 text-xl font-semibold tabular text-fg">{formatValue(resolve(k.value), k.unit, lang.code)}</div>
             {k.sub && <div className="mt-0.5 text-2xs text-subtle">{label(k.sub)}</div>}
           </Card>
         ))}
@@ -258,7 +260,7 @@ function Section({ section: s, label }: { section: ReportSection; label: (l: App
                 <tr key={i} className="border-b border-border last:border-0">
                   {s.columns.map((c) => (
                     <td key={c.key} className={`px-4 py-2 text-muted ${c.align === 'right' ? 'text-end tabular' : ''}`}>
-                      {formatValue(r[c.key] as number | string | null, c.unit, lang.code)}
+                      {formatValue(resolve(r[c.key]), c.unit, lang.code)}
                     </td>
                   ))}
                 </tr>

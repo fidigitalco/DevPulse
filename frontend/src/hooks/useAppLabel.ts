@@ -5,9 +5,10 @@ import type { AppLabel } from '@/lib/types'
 export function useAppLabel() {
   const { lang } = useT()
   const base = lang.code.split('-')[0]
-  return (label: AppLabel | undefined) => {
+  return (label: AppLabel | undefined): string => {
     if (!label) return ''
-    if (typeof label === 'string') return label
+    // Comes from the app's own backend: a number or true must not crash the page either.
+    if (typeof label !== 'object') return String(label)
     return label[lang.code] ?? label[base] ?? label.en ?? Object.values(label)[0] ?? ''
   }
 }
