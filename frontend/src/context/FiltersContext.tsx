@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { PeriodQuery } from '@/lib/api'
 import { toIsoDate } from '@/lib/format'
@@ -48,14 +48,17 @@ const GRANULARITIES: Granularity[] = ['day', 'week', 'month']
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
 /**
- * Filters in the address bar (?app=3&range=custom&from=2026-11-01&to=2026-11-30&g=week), so a view
- * can be shared as a link. Values in the URL win over the ones remembered in this browser.
+ * Filters in the address bar (?range=custom&from=2026-11-01&to=2026-11-30&app=3&g=week), so a view
+ * can be shared as a link. Values in the URL win over the ones remembered in this browser. `range`
+ * is always written, so a link without `app` means "all applications" rather than the recipient's own
+ * remembered app.
  */
 function fromUrl(params: URLSearchParams): Partial<FiltersState> {
   const out: Partial<FiltersState> = {}
   const app = params.get('app')
-  if (app && /^\d+$/.test(app)) out.appId = Number(app)
   const range = params.get('range') as Preset | null
+  if (app && /^\d+$/.test(app)) out.appId = Number(app)
+  else if (range) out.appId = null
   if (range && PRESETS.includes(range)) {
     const from = params.get('from') ?? ''
     const to = params.get('to') ?? ''
@@ -70,7 +73,7 @@ function fromUrl(params: URLSearchParams): Partial<FiltersState> {
 function toUrl(s: FiltersState): Record<string, string> {
   return {
     ...(s.appId !== null ? { app: String(s.appId) } : {}),
-    ...(s.preset !== '30d' ? { range: s.preset } : {}),
+    range: s.preset,
     ...(s.preset === 'custom' ? { from: s.start, to: s.end } : {}),
     ...(s.granularity !== 'day' ? { g: s.granularity } : {}),
   }
@@ -98,6 +101,9 @@ export function FiltersProvider({ userId, children }: { userId: number; children
     ...load(storageKey),
     ...fromUrl(new URLSearchParams(location.search)),
   }))
+  // The search string this provider last wrote or adopted; any other one with filter
+  // parameters (back/forward, an in-app link such as /revenue?range=7d) is adopted.
+  const synced = useRef<string | null>(location.search)
 
   useEffect(() => {
     try {
@@ -111,11 +117,20 @@ export function FiltersProvider({ userId, children }: { userId: number; children
   // Keep the address bar in step with the filters (also after navigating to another page).
   useEffect(() => {
     const params = new URLSearchParams(location.search)
+    if (location.search !== synced.current && URL_KEYS.some((k) => params.has(k))) {
+      synced.current = location.search
+      const next = { ...state, ...fromUrl(params) }
+      if (URL_KEYS.some((k) => (toUrl(next)[k] ?? '') !== (toUrl(state)[k] ?? ''))) {
+        setState(next)
+        return
+      }
+    }
     const want = toUrl(state)
     if (URL_KEYS.every((k) => (params.get(k) ?? undefined) === want[k])) return
     URL_KEYS.forEach((k) => params.delete(k))
     Object.entries(want).forEach(([k, v]) => params.set(k, v))
     const search = params.toString()
+    synced.current = search ? `?${search}` : ''
     // Same page, hash and history state: only the filter parameters change.
     navigate({ pathname: location.pathname, search: search ? `?${search}` : '', hash: location.hash }, { replace: true, state: location.state })
   }, [state, location.pathname, location.search, location.hash, location.state, navigate])

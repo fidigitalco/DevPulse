@@ -48,6 +48,26 @@ function insightText(
   }
 }
 
+/** Title key (under ``insight.``) for an older alert that stored only its id and English title. */
+function legacyInsightTitleKey(id: string, title: string): { key: string; params?: Record<string, string> } | null {
+  const down = /decreased|declined/i.test(title)
+  switch (id) {
+    case 'revenue-trend':
+      return { key: down ? 'revenue-down' : 'revenue-up' }
+    case 'ads-trend':
+      return { key: down ? 'ads-down' : 'ads-up' }
+    case 'mrr-trend': {
+      const cur = title.match(/ to (.+)$/)?.[1]
+      return cur ? { key: down ? 'mrr-down' : 'mrr-up', params: { cur } } : null
+    }
+    case 'revenue-concentration':
+    case 'fastest-app':
+      return null // the title embeds an app name we cannot recover reliably
+    default:
+      return { key: id }
+  }
+}
+
 /** Localised notification text; unknown templates keep the stored English text. */
 export function useNotificationText() {
   const { tx, lang } = useT()
@@ -60,7 +80,8 @@ export function useNotificationText() {
     if (!n.template && n.kind === 'insight') {
       // Older alerts stored English text only; their link names the insight (/?alert=<id>:<week>).
       const id = new URLSearchParams((n.link ?? '').split('?')[1] ?? '').get('alert')?.split(':')[0]
-      const title = id ? tx(`insight.${id}.title`, '') : ''
+      const key = id ? legacyInsightTitleKey(id, n.title) : null
+      const title = key ? tx(`insight.${key.key}.title`, '', key.params) : ''
       if (title) return { title, body: lang.code.startsWith('en') ? n.body : '' }
     }
     if (!n.template) return { title: n.title, body: n.body }

@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 
 from app.db import SessionLocal
 from app.integrations.base import AppInfo, FetchResult, NormalizedAdDay
-from app.integrations.google_play import GooglePlayConsoleAdapter
+from app.integrations.google_play import GooglePlayConsoleAdapter, derive_subscriptions
 from app.models import AdMetric, Application, AppLink, AppUser, Integration
 from app.periods import PeriodError, bucket_start, resolve_period
 from app.schemas import iso_timestamp
@@ -80,7 +80,7 @@ def test_google_play_renewal_suffix_is_one_subscription():
     ]  # fmt: skip
     adapter._earnings(rows, start, TODAY, result, charges, True)
     assert all(r.kind == "subscription" for r in result.revenue)  # the renewal suffix marks it
-    adapter._subscriptions(charges, start, TODAY, result)
+    derive_subscriptions(charges, start, TODAY, result)
     assert sum(s.new for s in result.subscriptions) == 1
     assert max(s.active for s in result.subscriptions) == 1
     # The second charge covered 30 days; it lapsed afterwards.
@@ -166,6 +166,45 @@ def test_duplicate_created_by_a_sync_is_merged(client, admob):
         assert db.scalar(select(AdMetric.earnings_minor).where(AdMetric.application_id == app_id)) == 120
         assert "123" in (db.get(Application, app_id).store_ids or [])
     client.delete(f"/api/applications/{app_id}")
+
+
+def test_duplicate_whose_link_and_creator_were_lost_is_merged(client, admob):
+    """QA 17.12 BUG-03: the server's duplicate had no link and no created_by; the next sync folds it."""
+    ws_id = _ws_id(client)
+    with SessionLocal() as db:
+        dup = Application(workspace_id=ws_id, name="Cash Sort: Money Sort Puzzle", platforms=["web"],
+                          category="Uncategorized")  # fmt: skip
+        db.add(dup)
+        db.flush()
+        db.add(AdMetric(workspace_id=ws_id, application_id=dup.id, provider="admob", day=TODAY - timedelta(days=3),
+                        impressions=10, clicks=1, earnings_minor=50, currency="USD", is_demo=False))  # fmt: skip
+        db.commit()
+        dup_id = dup.id
+    r = client.post(
+        "/api/applications", json={"name": "CashSortPuzzle", "platforms": ["ios"], "category": "Games"}
+    )
+    app_id = r.json()["id"]
+    linked = _write(admob, "admob:ca-app-pub-1~3", AppInfo("Cash Sort: Money Sort Puzzle", ("ios",)))
+    assert linked == app_id
+    with SessionLocal() as db:
+        assert db.get(Application, dup_id) is None
+        earnings = db.scalars(select(AdMetric.earnings_minor).where(AdMetric.application_id == app_id)).all()
+        assert sorted(earnings) == [50, 120]
+    client.delete(f"/api/applications/{app_id}")
+
+
+def test_user_apps_are_never_merged(client, admob):
+    r = client.post("/api/applications", json={"name": "Cash Sort", "platforms": ["ios"], "category": "Games"})
+    mine = r.json()["id"]
+    r = client.post(
+        "/api/applications", json={"name": "CashSortPuzzle", "platforms": ["ios"], "category": "Games"}
+    )
+    other = r.json()["id"]
+    assert _write(admob, "admob:ca-app-pub-1~4", AppInfo("Cash Sort", ("ios",))) == mine
+    with SessionLocal() as db:
+        assert db.get(Application, mine) is not None
+    client.delete(f"/api/applications/{mine}")
+    client.delete(f"/api/applications/{other}")
 
 
 # ------------------------------------------------------------------------- BUG-04 DAU

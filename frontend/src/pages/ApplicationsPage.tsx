@@ -125,6 +125,7 @@ export default function ApplicationsPage() {
             rows={filtered}
             rowKey={(a) => a.id}
             onRowClick={(a) => navigate(`/applications/${a.id}`)}
+            dense
             columns={[
               {
                 key: 'name',
@@ -132,7 +133,7 @@ export default function ApplicationsPage() {
                 cell: (a) => (
                   <span className="flex items-center gap-3">
                     <AppIcon icon={a.icon} color={a.color} />
-                    <span className="min-w-0">
+                    <span className="block min-w-0 max-w-[8rem] sm:max-w-[14rem] 2xl:max-w-[20rem]">
                       <Link
                         to={`/applications/${a.id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -140,27 +141,27 @@ export default function ApplicationsPage() {
                       >
                         {a.name}
                       </Link>
-                      {/* The category has its own column on wide screens; repeat it here only below that. */}
+                      {/* The category has its own column on the widest screens; repeat it here only below that. */}
                       {a.bundle_id ? (
                         <span className="block truncate text-xs text-subtle">{a.bundle_id}</span>
                       ) : (
-                        <span className="block truncate text-xs text-subtle xl:hidden">{tx(`category.${a.category}`, a.category)}</span>
+                        <span className="block truncate text-xs text-subtle 2xl:hidden">{tx(`category.${a.category}`, a.category)}</span>
                       )}
                     </span>
                   </span>
                 ),
               },
-              { key: 'platform', header: t('col.platforms'), hideBelow: 'md', cell: (a) => <PlatformTags platforms={a.platforms} /> },
-              { key: 'category', header: t('col.category'), hideBelow: 'xl', cell: (a) => <span className="text-muted">{tx(`category.${a.category}`, a.category)}</span> },
+              { key: 'platform', header: t('col.platforms'), hideBelow: 'xl', cell: (a) => <PlatformTags platforms={a.platforms} /> },
+              { key: 'category', header: t('col.category'), hideBelow: '2xl', cell: (a) => <span className="text-muted">{tx(`category.${a.category}`, a.category)}</span> },
               {
                 key: 'status',
                 header: t('col.connection'),
-                hideBelow: 'md',
+                hideBelow: 'xl',
                 cell: (a) => (
                   <span className="flex flex-wrap items-center gap-1.5">
                     <StatusBadge status={a.connection_status} />
                     {!a.is_demo && (
-                      <Badge>
+                      <Badge className="hidden 2xl:inline-flex">
                         {a.created_by ? t('apps.fromSync', { provider: providerName(a.created_by) }) : t('apps.userAdded')}
                       </Badge>
                     )}
@@ -171,6 +172,7 @@ export default function ApplicationsPage() {
                 key: 'users',
                 header: t('col.users'),
                 align: 'right',
+                hideBelow: 'sm',
                 cell: (a) =>
                   a.users ? (
                     <span>
@@ -202,7 +204,6 @@ export default function ApplicationsPage() {
                 key: 'subs',
                 header: t('col.activeSubs'),
                 align: 'right',
-                hideBelow: 'sm',
                 cell: (a) => (a.connection_status === 'not_connected' ? <span className="text-subtle">—</span> : formatNumber(a.active_subscriptions)),
               },
               {

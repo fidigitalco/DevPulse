@@ -1,4 +1,4 @@
-"""Command line jobs: ``python -m app.cli sync|fx|digest|run|diagnose|copy-db``.
+"""Command line jobs: ``python -m app.cli sync|fx|digest|run|diagnose|doctor|copy-db``.
 
 Use these from cron when the in-process scheduler is disabled (SCHEDULER_ENABLED=false).
 """
@@ -15,7 +15,9 @@ from app.models import Integration, Workspace
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
-    parser.add_argument("command", choices=["sync", "fx", "digest", "run", "diagnose", "plan", "copy-db"])
+    parser.add_argument(
+        "command", choices=["sync", "fx", "digest", "run", "diagnose", "doctor", "plan", "copy-db"]
+    )
     parser.add_argument(
         "provider", nargs="?", help="diagnose: e.g. admob, google_play_console; plan: free or pro"
     )
@@ -23,7 +25,7 @@ def main() -> None:
     parser.add_argument(
         "--all", action="store_true", help="sync every connected integration, not only due ones"
     )
-    parser.add_argument("--workspace", type=int, help="for diagnose and plan: the workspace id")
+    parser.add_argument("--workspace", type=int, help="for diagnose, doctor and plan: the workspace id")
     parser.add_argument("--until", help="for plan pro: last day of the paid period (YYYY-MM-DD)")
     parser.add_argument(
         "--from", dest="source", help="for copy-db: source DATABASE_URL (copied into DATABASE_URL)"
@@ -54,6 +56,10 @@ def main() -> None:
                 print(f"{ws.id}\t{ws.name}\t{ws.plan}{until}")
             if args.provider and args.workspace is None:
                 parser.error("plan free|pro needs --workspace <id> (run `plan` alone to list them)")
+        elif args.command == "doctor":
+            from app.doctor import doctor
+
+            print("\n".join(doctor(db, args.workspace)))
         elif args.command == "diagnose":
             from app.diagnose import diagnose
 

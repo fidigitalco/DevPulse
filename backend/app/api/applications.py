@@ -5,7 +5,16 @@ from sqlalchemy import case, func, select
 
 from app.api.deps import DB, WS
 from app.demo.profiles import STORE_PROVIDER
-from app.models import Application, AppLink, AppUser, Integration
+from app.models import (
+    AdMetric,
+    Application,
+    AppLink,
+    AppUser,
+    DailyAnalytics,
+    Integration,
+    RevenueRecord,
+    SubscriptionSnapshot,
+)
 from app.periods import Period
 from app.repositories.metrics import Scope, active_providers, demo_providers
 from app.schemas import ApplicationCreate, ApplicationOut, ApplicationUpdate
@@ -14,14 +23,46 @@ from app.services.analytics import load_revenue, load_subscriptions
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 
 
-def _live_status(db, app: Application) -> str:
-    statuses = set(
-        db.scalars(
-            select(Integration.status)
-            .join(AppLink, AppLink.integration_id == Integration.id)
-            .where(AppLink.application_id == app.id)
-        )
+LIVE_DATA = (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics)
+
+
+def _live_statuses(db, ws_id: int, app_id: int | None = None) -> dict[int, set[str]]:
+    """application id -> statuses of the integrations that feed it.
+
+    An integration feeds an application through its app links and, should a link be missing
+    (e.g. lost in a database move), through the live records it stored for that application:
+    an app with revenue from a connected store is connected either way.
+    """
+    status_of = dict(
+        db.execute(
+            select(Integration.provider, Integration.status).where(Integration.workspace_id == ws_id)
+        ).all()
     )
+    out: dict[int, set[str]] = {}
+    links = (
+        select(AppLink.application_id, Integration.status)
+        .join(Integration, Integration.id == AppLink.integration_id)
+        .where(Integration.workspace_id == ws_id)
+    )
+    if app_id is not None:
+        links = links.where(AppLink.application_id == app_id)
+    for a, status in db.execute(links):
+        out.setdefault(a, set()).add(status)
+    for model in LIVE_DATA:
+        stmt = (
+            select(model.application_id, model.provider)
+            .where(model.workspace_id == ws_id, model.is_demo.is_(False))
+            .distinct()
+        )
+        if app_id is not None:
+            stmt = stmt.where(model.application_id == app_id)
+        for a, provider in db.execute(stmt):
+            if provider in status_of:
+                out.setdefault(a, set()).add(status_of[provider])
+    return out
+
+
+def _live_status(statuses: set[str]) -> str:
     if "connected" in statuses:
         return "connected"
     return "error" if "error" in statuses else "not_connected"
@@ -98,12 +139,15 @@ def _to_out(
     users: dict[int, tuple[int, int]] | None = None,
     seen: dict[int, set[str]] | None = None,
     sdk: set[int] | None = None,
+    live: dict[int, set[str]] | None = None,
 ) -> ApplicationOut:
     if app.demo_profile:
         used = {STORE_PROVIDER[s] for s in app.demo_profile.get("stores", {})}
         status = "demo" if used & providers else "not_connected"
     else:
-        status = _live_status(db, app)
+        if live is None:
+            live = _live_statuses(db, ws.id, app.id)
+        status = _live_status(live.get(app.id, set()))
     p = Period(date.today() - timedelta(days=29), date.today())
     scope = Scope(
         workspace_id=ws.id, providers=providers, app_id=app.id, currency=ws.currency, demo_providers=demo
@@ -153,7 +197,8 @@ def list_applications(db: DB, ws: WS):
     users = _user_counts(db, ws.id)
     seen = _seen_platforms(db, ws.id)
     sdk = _sdk_apps(db, ws.id)
-    return [_to_out(db, ws, a, providers, demo, users, seen, sdk) for a in apps]
+    live = _live_statuses(db, ws.id)
+    return [_to_out(db, ws, a, providers, demo, users, seen, sdk, live) for a in apps]
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)

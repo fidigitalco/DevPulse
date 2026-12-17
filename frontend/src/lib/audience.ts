@@ -14,12 +14,48 @@ export function flag(code: string): string {
   return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
 }
 
+/** Azerbaijani names for common countries, used when the browser's Intl data has no "az" locale. */
+const AZ_COUNTRIES: Record<string, string> = {
+  AZ: 'Azərbaycan', TR: 'Türkiyə', US: 'Amerika Birləşmiş Ştatları', DE: 'Almaniya', RU: 'Rusiya',
+  GB: 'Birləşmiş Krallıq', BR: 'Braziliya', IN: 'Hindistan', FR: 'Fransa', JP: 'Yaponiya', GE: 'Gürcüstan',
+  UA: 'Ukrayna', KZ: 'Qazaxıstan', UZ: 'Özbəkistan', IR: 'İran', IT: 'İtaliya', ES: 'İspaniya', PL: 'Polşa',
+  NL: 'Niderland', CA: 'Kanada', CN: 'Çin', KR: 'Cənubi Koreya', AE: 'Birləşmiş Ərəb Əmirlikləri',
+  SA: 'Səudiyyə Ərəbistanı', ID: 'İndoneziya', PK: 'Pakistan', EG: 'Misir', MX: 'Meksika', AU: 'Avstraliya',
+  BY: 'Belarus', KG: 'Qırğızıstan', TM: 'Türkmənistan', TJ: 'Tacikistan', IL: 'İsrail', SE: 'İsveç',
+}
+
+const regionNames = new Map<string, Intl.DisplayNames | null>()
+
+/** Country name for an ISO 3166 code in the interface language (the code itself when unknown). */
 export function countryName(code: string, locale: string): string {
   if (!code) return ''
+  const cc = code.toUpperCase()
+  const lang = locale.split(/[-_]/)[0].toLowerCase()
+  if (!regionNames.has(lang)) {
+    let dn: Intl.DisplayNames | null = null
+    try {
+      dn = new Intl.DisplayNames([lang], { type: 'region', fallback: 'code' })
+      // Browsers without data for the language silently answer in English; use our list then.
+      if (dn.resolvedOptions().locale.split('-')[0] !== lang) dn = null
+    } catch {
+      dn = null
+    }
+    regionNames.set(lang, dn)
+  }
   try {
-    return new Intl.DisplayNames([locale], { type: 'region' }).of(code.toUpperCase()) ?? code
+    const name = regionNames.get(lang)?.of(cc)
+    if (name && name !== cc) return name
   } catch {
-    return code
+    return cc // not a valid region code
+  }
+  return (lang === 'az' && AZ_COUNTRIES[cc]) || englishName(cc)
+}
+
+function englishName(cc: string): string {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) ?? cc
+  } catch {
+    return cc
   }
 }
 

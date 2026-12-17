@@ -218,13 +218,32 @@ def _resolve_app(
             )
             if link is None:
                 raise
-    else:
-        _merge_duplicate(db, integration, link, info)
+    # Also right after linking: a lost link can be re-created on the duplicate it once fed.
+    _merge_duplicate(db, integration, link, info)
     app = db.get(Application, link.application_id)
     if app is not None:
         _remember_ids(app, info)
     cache[ref] = link.application_id
     return link.application_id
+
+
+def _sync_created(db: Session, app: Application, provider: str) -> bool:
+    """Whether this provider's sync created the application.
+
+    ``created_by`` says so; applications whose creator was not recorded (created before it was,
+    or whose link was lost) count when they look untouched: "Uncategorized", no SDK key, no admin
+    connector and no live data from any other provider."""
+    if app.created_by:
+        return app.created_by == provider
+    if app.category != "Uncategorized" or app.ingest_key or app.actions_url or app.is_demo:
+        return False
+    for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics):
+        other = db.scalar(
+            select(model.id).where(model.application_id == app.id, model.provider != provider).limit(1)
+        )
+        if other is not None:
+            return False
+    return True
 
 
 def _merge_duplicate(db: Session, integration: Integration, link: AppLink, info: AppInfo) -> None:
@@ -233,7 +252,7 @@ def _merge_duplicate(db: Session, integration: Integration, link: AppLink, info:
     Only applications created by this provider's sync, fed by this link alone and without SDK
     users are merged, so nothing the user set up by hand is touched."""
     app = db.get(Application, link.application_id)
-    if app is None or app.created_by != integration.provider:
+    if app is None or not _sync_created(db, app, integration.provider):
         return
     other_links = db.scalar(
         select(func.count())
@@ -245,6 +264,7 @@ def _merge_duplicate(db: Session, integration: Integration, link: AppLink, info:
         return
     target = find_matching_app(db, integration.workspace_id, info, exclude=app.id)
     if target is None:
+        app.created_by = app.created_by or integration.provider
         return
     try:
         with db.begin_nested():
@@ -356,6 +376,29 @@ def _upsert_days(db: Session, model, ws_id: int, provider: str, rows: list[dict]
     )
 
 
+def _apply_sdk_renewals(db: Session, result: FetchResult, app_of) -> None:
+    """Google Play: charges that Android SDK users' store premium end days show to be subscriptions.
+
+    Play reports do not always say which products are subscriptions; an app that reports
+    ``premium.until`` through the SDK does (see ``google_play.apply_sdk_renewals``)."""
+    from app.integrations.google_play import apply_sdk_renewals  # local: provider-specific
+
+    refs = {c.ref for c in result.context.get("gp_purchases") or ()}
+    expiries: dict[str, list[date]] = {}
+    for ref in refs:
+        ends = db.scalars(
+            select(AppUser.premium_until).where(
+                AppUser.application_id == app_of(ref),
+                AppUser.platform == "android",
+                AppUser.premium_source == "store",
+                AppUser.premium_until.is_not(None),
+                AppUser.is_demo.is_(False),
+            )
+        ).all()
+        expiries[ref] = [e.date() for e in ends]
+    apply_sdk_renewals(result, expiries)
+
+
 def write_result(db: Session, integration: Integration, result: FetchResult) -> IngestStats:
     ws_id, provider = integration.workspace_id, integration.provider
     cache: dict[str, int] = {}
@@ -363,6 +406,8 @@ def write_result(db: Session, integration: Integration, result: FetchResult) -> 
     def app_of(ref: str) -> int:
         return _resolve_app(db, integration, ref, result.apps.get(ref) or AppInfo(ref), cache)
 
+    if provider == "google_play_console":
+        _apply_sdk_renewals(db, result, app_of)
     for prefix, first, last in result.supersede:
         db.execute(
             delete(RevenueRecord).where(

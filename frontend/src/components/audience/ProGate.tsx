@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { Skeleton } from '@/components/ui/States'
+import { ErrorState, Skeleton } from '@/components/ui/States'
 import { useToast } from '@/context/ToastContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
@@ -50,7 +50,10 @@ export function UpgradeButton({ size = 'md' }: { size?: 'sm' | 'md' }) {
 /** Renders the page only when the workspace's plan includes the feature. */
 export function ProGate({ feature, children }: { feature: ProFeature; children: ReactNode }) {
   const has = useHasFeature(feature)
+  const { settingsError, reloadSettings } = useWorkspace()
   const { t } = useT()
+  // Without the plan we cannot tell; a failed settings request must not leave a skeleton forever.
+  if (has === undefined && settingsError) return <Card><ErrorState error={settingsError} onRetry={() => void reloadSettings()} /></Card>
   if (has === undefined) return <Skeleton className="h-72 rounded-lg" />
   if (has) return <>{children}</>
   return (

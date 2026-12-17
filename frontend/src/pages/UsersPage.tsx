@@ -313,7 +313,7 @@ function UsersContent() {
                     </span>
                   ),
                 },
-                { key: 'country', header: t('users.colCountry'), hideBelow: 'md', cell: (u) => (u.country ? `${flag(u.country)} ${u.country}` : '—') },
+                { key: 'country', header: t('users.colCountry'), hideBelow: 'md', cell: (u) => (u.country ? <span title={u.country}>{`${flag(u.country)} ${countryName(u.country, lang.code)}`}</span> : '—') },
                 { key: 'source', header: t('users.colSource'), hideBelow: 'lg', cell: (u) => (u.source ? tx(`sources.name.${u.source}`, u.source) : '—') },
                 { key: 'app', header: t('users.colApp'), hideBelow: 'lg', cell: (u) => u.application },
                 { key: 'sessions', header: t('users.colSessions'), align: 'right', hideBelow: 'md', cell: (u) => formatNumber(u.sessions) },

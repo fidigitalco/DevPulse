@@ -55,6 +55,8 @@ function CrashesContent() {
   const [version, setVersion] = useState(0)
   const res = useApi(() => api.crashes(appId, status), [appId, status, dataVersion, version])
   const d = res.data
+  // A failed first load shows the error instead of leaving every tile and the chart as skeletons.
+  if (res.error && !d) return <Card><ErrorState error={res.error} onRetry={res.reload} /></Card>
   return (
     <div className="space-y-4">
       <StatGrid>

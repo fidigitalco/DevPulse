@@ -110,6 +110,8 @@ class FetchResult:
     # Used when final figures replace estimates (Google Play earnings replacing sales reports).
     supersede: list[tuple[str, date, date]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # Adapter state the sync service may use to refine the result (Google Play: subscription charges).
+    context: dict = field(default_factory=dict)
 
 
 class ProviderAdapter(ABC):

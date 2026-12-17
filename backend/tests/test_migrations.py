@@ -1,5 +1,7 @@
 """Migrations: fresh databases, pre-Alembic databases, and parity with the models."""
 
+from datetime import datetime
+
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
@@ -9,7 +11,7 @@ import app.models  # noqa: F401
 from app.db import Base
 from app.migrate import alembic_config, upgrade_database
 
-HEAD = "0009_ever_premium"
+HEAD = "0011_lost_credentials"
 
 
 def _engine(tmp_path, name="test.db"):
@@ -132,3 +134,108 @@ def test_integrations_branch_database_is_upgraded(tmp_path):
     with engine.connect() as c:
         assert c.execute(text("SELECT COUNT(*) FROM fx_rates")).scalar() == 1
         assert c.execute(text("SELECT COUNT(*) FROM workspace_members")).scalar() == 1
+
+
+def test_google_play_purchases_become_subscriptions(tmp_path):
+    """0010: stored Google Play charges that SDK users or renewals show to be subscriptions."""
+    engine = _engine(tmp_path)
+    cfg = alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0009_ever_premium")
+        conn.execute(text("INSERT INTO users (id, name, email, theme, notification_prefs) VALUES (1, 'A', 'a@x.io', 'dark', '{}')"))  # fmt: skip
+        conn.execute(text("INSERT INTO workspaces (id, name, owner_id, timezone, currency, week_starts_on) VALUES (1, 'W', 1, 'UTC', 'USD', 'monday')"))  # fmt: skip
+        conn.execute(text("INSERT INTO applications (id, workspace_id, name, icon, color, platforms, category, is_demo) VALUES (1, 1, 'App', 'box', '#000', '[]', 'Games', 0)"))  # fmt: skip
+        conn.execute(text("INSERT INTO integrations (id, workspace_id, provider, status, backfill_requested) VALUES (1, 1, 'google_play_console', 'connected', 0)"))  # fmt: skip
+        for i, (until, platform, source) in enumerate(
+            [
+                ("2026-12-25 10:00:00", "android", "store"),
+                ("2027-01-06 09:00:00", "android", "store"),
+                ("2027-01-01 00:00:00", "ios", "store"),
+                ("2027-01-15 00:00:00", "android", "grant"),
+            ]  # fmt: skip
+        ):
+            conn.execute(
+                Base.metadata.tables["app_users"].insert(),
+                {
+                    "workspace_id": 1,
+                    "application_id": 1,
+                    "external_id": f"u{i}",
+                    "platform": platform,
+                    "premium": True,
+                    "premium_source": source,
+                    "premium_until": datetime.fromisoformat(until),
+                    "first_seen_at": datetime(2026, 11, 1),
+                    "last_seen_at": datetime(2026, 12, 16),
+                },  # fmt: skip
+            )
+        for ref, day in [
+            ("GPA.1", "2026-11-25"),  # one month before the first Android end day
+            ("gpsales:GPA.2", "2026-12-06"),  # one month before the second
+            ("GPA.3", "2026-12-01"),  # a one-time product: no end day matches
+            ("GPA.4", "2026-10-01"),  # renewed by GPA.4..0
+            ("GPA.4..0", "2026-11-01"),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO revenue_records (workspace_id, application_id, provider, store, kind, "
+                    "transaction_ref, occurred_on, amount_minor, fee_minor, currency, is_demo) "
+                    "VALUES (1, 1, 'google_play_console', 'google_play', 'purchase', :r, :d, 299, 45, 'USD', 0)"
+                ),
+                {"r": ref, "d": day},
+            )
+    upgrade_database(engine)
+    with engine.connect() as c:
+        kinds = dict(c.execute(text("SELECT transaction_ref, kind FROM revenue_records")).all())
+        assert kinds == {
+            "GPA.1": "subscription",
+            "gpsales:GPA.2": "subscription",
+            "GPA.3": "purchase",
+            "GPA.4": "subscription",
+            "GPA.4..0": "subscription",
+        }
+        assert c.execute(text("SELECT backfill_requested FROM integrations")).scalar() == 1
+
+
+def test_sqlite_migrations_keep_integration_children(tmp_path):
+    """QA 17.12 NEW-01/NEW-02: with the app's engine (foreign keys on), batch table rebuilds used to
+    cascade-delete app links, stored credentials and sync runs of every integration."""
+    from app.db import _make_engine
+
+    engine = _make_engine(f"sqlite:///{tmp_path / 'fk.db'}")
+    cfg = alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0005_audience")
+        conn.execute(text("INSERT INTO users (id, name, email, theme, notification_prefs) VALUES (1, 'A', 'a@x.io', 'dark', '{}')"))  # fmt: skip
+        conn.execute(text("INSERT INTO workspaces (id, name, owner_id, timezone, currency, week_starts_on) VALUES (1, 'W', 1, 'UTC', 'USD', 'monday')"))  # fmt: skip
+        conn.execute(text("INSERT INTO applications (id, workspace_id, name, icon, color, platforms, category, is_demo) VALUES (1, 1, 'Cash Sort', 'box', '#000', '[]', 'Uncategorized', 0)"))  # fmt: skip
+        conn.execute(text("INSERT INTO integrations (id, workspace_id, provider, status) VALUES (1, 1, 'admob', 'connected')"))  # fmt: skip
+        conn.execute(text("INSERT INTO integration_credentials (integration_id, ciphertext, public, updated_at) VALUES (1, 'x', '{}', '2026-12-16 07:00:00')"))  # fmt: skip
+        conn.execute(text("INSERT INTO app_links (integration_id, external_ref, external_name, application_id) VALUES (1, 'admob:1', 'Cash Sort', 1)"))  # fmt: skip
+        conn.execute(text("INSERT INTO sync_runs (integration_id, started_at, status, records_received, records_inserted, duplicates_skipped, is_demo) VALUES (1, '2026-12-16 07:00:00', 'succeeded', 1, 1, 0, 0)"))  # fmt: skip
+    upgrade_database(engine)
+    with engine.connect() as c:
+        for table in ("app_links", "integration_credentials", "sync_runs"):
+            assert c.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 1, table
+        assert c.execute(text("SELECT created_by FROM applications")).scalar() == "admob"
+        assert c.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+
+
+def test_integrations_without_keys_ask_to_reconnect(tmp_path):
+    engine = _engine(tmp_path)
+    cfg = alembic_config()
+    with engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "0010_google_play_subscriptions")
+        conn.execute(text("INSERT INTO users (id, name, email, theme, notification_prefs) VALUES (1, 'A', 'a@x.io', 'dark', '{}')"))  # fmt: skip
+        conn.execute(text("INSERT INTO workspaces (id, name, owner_id, timezone, currency, week_starts_on) VALUES (1, 'W', 1, 'UTC', 'USD', 'monday')"))  # fmt: skip
+        for i, (provider, status) in enumerate(
+            [("admob", "connected"), ("stripe", "connected"), ("revenuecat", "demo")], start=1
+        ):
+            conn.execute(text("INSERT INTO integrations (id, workspace_id, provider, status, backfill_requested) VALUES (:i, 1, :p, :s, 0)"), {"i": i, "p": provider, "s": status})  # fmt: skip
+        conn.execute(text("INSERT INTO integration_credentials (integration_id, ciphertext, public, updated_at) VALUES (2, 'x', '{}', '2026-12-16')"))  # fmt: skip
+    upgrade_database(engine)
+    with engine.connect() as c:
+        status = dict(c.execute(text("SELECT provider, status FROM integrations")).all())
+        assert status == {"admob": "error", "stripe": "connected", "revenuecat": "demo"}

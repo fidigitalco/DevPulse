@@ -450,6 +450,12 @@ def sources(
     active_days = (
         select(AppUserDay.app_user_id, func.count().label("n")).group_by(AppUserDay.app_user_id).subquery()
     )
+    # Sessions per user: every active day had at least one session, so the session_start counter is
+    # raised to the number of active days (apps that send session_start once per install, or never).
+    days_seen = func.coalesce(active_days.c.n, 0)
+    span = case((func.date(AppUser.last_seen_at) > func.date(AppUser.first_seen_at), 2), else_=1)
+    min_sessions = case((days_seen > span, days_seen), else_=span)
+    user_sessions = case((AppUser.sessions > min_sessions, AppUser.sessions), else_=min_sessions)
     rows = db.execute(
         select(
             AppUser.source,
@@ -469,13 +475,7 @@ def sources(
                     else_=0,
                 )
             ),
-            # Apps that never send session_start: one session per active day.
-            func.avg(
-                case(
-                    (AppUser.sessions > 0, AppUser.sessions),
-                    else_=func.coalesce(active_days.c.n, 1),
-                )
-            ),
+            func.avg(user_sessions),
         )
         .outerjoin(active_days, active_days.c.app_user_id == AppUser.id)
         .where(cohort)
@@ -668,8 +668,11 @@ def list_crashes(
     status: Literal["open", "resolved", "all"] = "open",
 ):
     base = _app_filter(db, ws, app_id, CrashGroup.application_id)
+    # Only this workspace's (and app's) groups: unfiltered, it grouped every crash event stored.
     users = (
         select(CrashEvent.group_id, func.count(distinct(CrashEvent.app_user_id)).label("n"))
+        .join(CrashGroup, CrashGroup.id == CrashEvent.group_id)
+        .where(base)
         .group_by(CrashEvent.group_id)
         .subquery()
     )

@@ -790,3 +790,27 @@ def test_store_metrics_reach_the_application_view(client):
     # Apps without listing data keep the old payload: no store KPIs.
     other = client.get("/api/applications").json()[0]["id"]
     assert client.get(f"/api/analytics/applications/{other}").json()["store_kpis"] == []
+
+
+def test_live_apps_show_connected_with_revenue(client, http):
+    """QA 17.12 NEW-01: synced apps must not read "not_connected" on the Applications page."""
+    http.handler = staticmethod(stripe_handler)
+    r = client.post("/api/integrations/stripe/connect", json={"credentials": {"restricted_key": RK}})
+    assert r.status_code == 200, r.text
+    stripe = next(i for i in client.get("/api/integrations").json() if i["provider"] == "stripe")
+    linked = {link["application_id"] for link in stripe["app_links"]}
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    for app_id in linked:
+        assert apps[app_id]["connection_status"] == "connected", apps[app_id]
+    assert sum(apps[a]["revenue_30d_minor"] for a in linked) > 0
+    # Links lost (e.g. in a database move): the stored live records still show the app as connected.
+    with SessionLocal() as db:
+        db.execute(delete(AppLink).where(AppLink.application_id.in_(linked)))
+        db.commit()
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    with_revenue = [a for a in linked if apps[a]["revenue_30d_minor"] > 0]
+    assert with_revenue and all(apps[a]["connection_status"] == "connected" for a in with_revenue)
+    assert client.get(f"/api/applications/{with_revenue[0]}").json()["connection_status"] == "connected"
+    client.post("/api/integrations/stripe/disconnect")
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    assert all(apps[a]["connection_status"] == "not_connected" for a in with_revenue)

@@ -9,7 +9,9 @@ and Stripe purchases), the first one stored wins and later copies are counted as
 ``duplicates_skipped``. Store-native providers are ingested before aggregators, so the
 store's own figures (with its exact commission) take precedence. A provider that reports a
 transaction it stored before updates that record (stores revise figures, and a corrected parser
-may reclassify a purchase as a subscription).
+may reclassify a purchase as a subscription). A subscription is never turned back into a one-time
+purchase: that only happens when the evidence for it (an SDK user's premium end day, a renewal in a
+later report) is no longer in the window that was read.
 
 Daily snapshot tables (subscriptions, ads, app analytics) are keyed by
 ``(application_id, provider, day)`` and are upserted, so re-syncing a day replaces it
@@ -51,15 +53,15 @@ def ingest_revenue(
     if not rows:
         return stats
     refs = [r["transaction_ref"] for r in rows]
-    existing: dict[str, tuple[int, str]] = {}
+    existing: dict[str, tuple[int, str, str]] = {}
     for chunk_start in range(0, len(refs), 900):  # stay under SQLite's parameter limit
         chunk = refs[chunk_start : chunk_start + 900]
-        for rid, ref, owner in db.execute(
-            select(RevenueRecord.id, RevenueRecord.transaction_ref, RevenueRecord.provider).where(
-                RevenueRecord.workspace_id == workspace_id, RevenueRecord.transaction_ref.in_(chunk)
-            )
+        for rid, ref, owner, kind in db.execute(
+            select(
+                RevenueRecord.id, RevenueRecord.transaction_ref, RevenueRecord.provider, RevenueRecord.kind
+            ).where(RevenueRecord.workspace_id == workspace_id, RevenueRecord.transaction_ref.in_(chunk))
         ):
-            existing[ref] = (rid, owner)
+            existing[ref] = (rid, owner, kind)
     to_insert = []
     seen: set[str] = set()
     for r in rows:
@@ -69,15 +71,16 @@ def ingest_revenue(
             continue
         seen.add(ref)  # also guards against duplicates within the same batch
         if ref in existing:
-            rid, owner = existing[ref]
+            rid, owner, old_kind = existing[ref]
             if owner == provider and not is_demo:
+                kind = "subscription" if old_kind == "subscription" and r["kind"] == "purchase" else r["kind"]
                 db.execute(
                     update(RevenueRecord)
                     .where(RevenueRecord.id == rid)
                     .values(
                         application_id=r["application_id"],
                         store=r["store"],
-                        kind=r["kind"],
+                        kind=kind,
                         occurred_on=r["occurred_on"],
                         amount_minor=r["amount_minor"],
                         fee_minor=r["fee_minor"],

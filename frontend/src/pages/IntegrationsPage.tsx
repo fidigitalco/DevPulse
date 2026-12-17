@@ -306,9 +306,16 @@ function IntegrationCard({
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
         {active ? (
           <>
-            <Button size="sm" loading={busy === 'sync'} disabled={!!busy} icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />} onClick={sync}>
-              {t('int.syncNow')}
-            </Button>
+            {!live && i.status !== 'demo' ? (
+              // Live integration whose stored keys are gone: it cannot sync until reconnected.
+              <Button size="sm" variant="primary" disabled={!!busy} icon={<KeyRound className="h-3.5 w-3.5" aria-hidden />} onClick={onConnect}>
+                {t('int.connect')}
+              </Button>
+            ) : (
+              <Button size="sm" loading={busy === 'sync'} disabled={!!busy} icon={<RefreshCw className="h-3.5 w-3.5" aria-hidden />} onClick={sync}>
+                {t('int.syncNow')}
+              </Button>
+            )}
             {live && (
               <Button size="sm" variant="ghost" disabled={!!busy} icon={<KeyRound className="h-3.5 w-3.5" aria-hidden />} onClick={onConnect}>
                 {t('int.updateCreds')}
