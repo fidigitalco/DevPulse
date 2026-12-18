@@ -321,11 +321,16 @@ class AppStoreConnectAdapter(ProviderAdapter):
         except ProviderError as e:
             notes.append(f"App Store analytics (impressions, page views) skipped: {e}")
             return out
+        listed = []
+        # Every app in the account becomes an application, also a new one without sales yet.
         for app in apps:
             attrs = app.get("attributes") or {}
             ref = f"asc:{attrs.get('sku') or app['id']}"
-            name = attrs.get("name") or ref
             out.ids[ref] = (attrs.get("bundleId"), str(app["id"]))
+            if attrs.get("name"):
+                out.names[ref] = attrs["name"]
+            listed.append((app, ref, attrs.get("name") or ref))
+        for app, ref, name in listed:
             try:
                 request_id = self._ongoing_request(http, token_fn, app["id"], notes, name)
                 if request_id is None:
@@ -345,7 +350,6 @@ class AppStoreConnectAdapter(ProviderAdapter):
             except ProviderError as e:
                 notes.append(f"App Store analytics for {name} skipped: {e}")
                 continue
-            out.names[ref] = name
         return out
 
     def _read_report(self, http, token_fn, report_id: str, ref: str, start, end, extract, out) -> None:

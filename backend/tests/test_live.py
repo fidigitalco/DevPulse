@@ -409,6 +409,32 @@ def test_app_store_analytics_reports(monkeypatch):
     assert res.apps["asc:save"].name == "Save"
 
 
+def test_app_store_lists_every_app_even_without_sales_or_admin_key():
+    """A new app with no sales yet still shows up, also when analytics are forbidden (403)."""
+
+    def handler(req):
+        path = req.url.path
+        if path == "/v1/salesReports":
+            return httpx.Response(404)
+        if path == "/v1/apps":
+            return httpx.Response(200, json={"data": [
+                {"id": "1", "attributes": {"name": "Old App", "sku": "old", "bundleId": "com.x.old"}},
+                {"id": "2", "attributes": {"name": "New App", "sku": "new", "bundleId": "com.x.new"}},
+            ]})  # fmt: skip
+        if path.endswith("/analyticsReportRequests"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
+        raise AssertionError(f"unexpected request {req.method} {req.url}")
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "i", "key_id": "K", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, TODAY - timedelta(days=2), TODAY, mock_client(handler))
+    assert res.apps["asc:old"].name == "Old App"
+    assert res.apps["asc:new"].name == "New App"
+    assert res.apps["asc:new"].bundle_id == "com.x.new"
+
+
 def test_app_store_rejects_bad_key():
     from app.integrations.base import InvalidCredentials
 
@@ -524,7 +550,8 @@ def test_google_play_earnings_sales_and_installs():
         if path.endswith("/o"):
             prefix = req.url.params["prefix"]
             names = {f"earnings/earnings_{lm}": [f"earnings/earnings_{lm}_1.zip"], f"sales/salesreport_{cm}": [f"sales/salesreport_{cm}.zip"],
-                     "stats/installs/installs_": [f"stats/installs/installs_com.x.habit_{cm}_overview.csv"]}.get(prefix, [])  # fmt: skip
+                     "stats/installs/installs_": [f"stats/installs/installs_com.x.habit_{cm}_overview.csv",
+                                                  "stats/installs/installs_com.x.brand.new_202001_overview.csv"]}.get(prefix, [])  # fmt: skip
             return httpx.Response(200, json={"items": [{"name": n} for n in names]})
         if "earnings" in path:
             return httpx.Response(200, content=earnings)
@@ -547,6 +574,8 @@ def test_google_play_earnings_sales_and_installs():
     assert res.supersede and res.supersede[0][0] == "gpsales:"
     assert res.apps["gp:com.x.habit"].bundle_id == "com.x.habit"
     assert res.analytics[0].downloads == 12
+    # A package with an installs file but no data in the window is still an application.
+    assert res.apps["gp:com.x.brand.new"].bundle_id == "com.x.brand.new"
 
 
 # ---------------------------------------------------------------------- AdMob

@@ -71,6 +71,7 @@ SUBSCRIPTION_WORDS = (
 # Product types that are explicitly not subscriptions.
 ONE_TIME_TYPES = {"inapp", "inappproduct", "managed", "managedproduct", "onetime", "onetimeproduct",
                   "consumable", "nonconsumable", "paidapp"}  # fmt: skip
+_INSTALLS_FILE = re.compile(r"installs_(.+)_\d{6}_overview\.csv$")
 RENEWAL = re.compile(r"^(.+?)\.\.(\d+)$")  # GPA.1234-5678-9012-34567..3 = a renewal of GPA.1234-…
 PERIODS = (7, 30, 91, 182, 365)
 PERIOD_HINTS = (
@@ -285,6 +286,12 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                         self._installs(
                             _read_csv(self._download(http, headers, bucket, name)), start, end, result
                         )
+        # Google writes an installs file for every app in the account, so each package seen there
+        # becomes an application even before it has installs or sales in this window.
+        for name in install_files:
+            m = _INSTALLS_FILE.search(name)
+            if m:
+                self._app(result, m.group(1), None)
         result.context.update(gp_charges=charges, gp_window=(start, end))
         derive_subscriptions(charges, start, end, result)
         return result
