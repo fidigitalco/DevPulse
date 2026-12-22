@@ -11,7 +11,7 @@ import app.models  # noqa: F401
 from app.db import Base
 from app.migrate import alembic_config, upgrade_database
 
-HEAD = "0013_growth"
+HEAD = "0014_identities"
 
 
 def _engine(tmp_path, name="test.db"):

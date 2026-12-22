@@ -37,8 +37,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True)
     theme: Mapped[str] = mapped_column(String(16), default="dark")  # dark | light | system
     notification_prefs: Mapped[dict] = mapped_column(JSON, default=dict)
-    # scrypt hash (see app.auth.passwords). Null for accounts that cannot sign in, such as the
-    # single pre-authentication demo user.
+    # scrypt hash (see app.auth.passwords). Null for accounts without a password: they sign in
+    # with Google or Apple, or (the single pre-authentication demo user) not at all.
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -47,6 +47,10 @@ class User(Base):
     # When the owner of the address proved it (opened the link sent to it); null = not yet.
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def has_password(self) -> bool:
+        return self.password_hash is not None
 
 
 class Workspace(Base):
@@ -109,6 +113,20 @@ class UserToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class UserIdentity(Base):
+    """A Google or Apple account that opens this DevPulse account."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (UniqueConstraint("provider", "subject", name="uq_user_identities_provider_subject"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))  # google | apple
+    # The provider's permanent id of the person; their address can change, this does not.
+    subject: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Application(Base):

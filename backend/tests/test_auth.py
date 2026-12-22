@@ -21,7 +21,7 @@ def test_register_sets_secure_cookie_and_hides_secrets(anon):
     body = res.json()
     assert body["user"]["email"] == "bob.builder@example.com"  # normalised
     assert [w["role"] for w in body["workspaces"]] == ["owner"]
-    assert "password" not in res.text and "password_hash" not in res.text
+    assert PASSWORD not in res.text and "password_hash" not in res.text and "scrypt" not in res.text
     token = _token(anon)
     assert token and token not in res.text  # the token only travels in the cookie
     cookie = res.headers["set-cookie"].lower()

@@ -47,6 +47,7 @@ import type {
   Application,
   ApplicationInput,
   AuthPayload,
+  AuthProviders,
   Granularity,
   InsightsResponse,
   Integration,
@@ -167,6 +168,7 @@ function params(q: Record<string, string | number | boolean | null | undefined>)
 export const api = {
   auth: {
     me: () => request<AuthPayload>('/api/auth/me'),
+    providers: () => request<AuthProviders>('/api/auth/providers'),
     login: (email: string, password: string) =>
       request<AuthPayload>('/api/auth/login', { method: 'POST', ...json({ email, password }) }),
     register: (name: string, email: string, password: string) =>

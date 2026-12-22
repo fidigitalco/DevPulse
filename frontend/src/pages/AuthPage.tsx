@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Logo } from '@/components/layout/Sidebar'
+import { OAuthButtons } from '@/components/OAuthButtons'
 import { Button } from '@/components/ui/Button'
 import { Field, Input } from '@/components/ui/Field'
 import { useAuth } from '@/context/AuthContext'
@@ -21,6 +22,15 @@ function errorKey(e: unknown, mode: Mode): MessageKey | null {
   return null
 }
 
+/** Why a Google or Apple sign-in came back without a session (?oauth_error=…). Cancelling needs no message. */
+function oauthErrorKey(code: string | null): MessageKey | null {
+  if (!code || code === 'cancelled') return null
+  if (code === 'closed') return 'auth.registrationClosed'
+  if (code === 'unverified') return 'auth.oauthUnverified'
+  if (code === 'disabled') return 'auth.oauthDisabled'
+  return 'auth.oauthFailed'
+}
+
 /** Sign-in and registration: one centred card, built from the existing form components. */
 export default function AuthPage({ mode }: { mode: Mode }) {
   const { signIn, register, state } = useAuth()
@@ -29,7 +39,9 @@ export default function AuthPage({ mode }: { mode: Mode }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [search] = useSearchParams()
+  const oauthError = oauthErrorKey(search.get('oauth_error'))
+  const [error, setError] = useState<string | null>(() => (oauthError ? t(oauthError) : null))
 
   const isRegister = mode === 'register'
   const startupError = state.status === 'signed-out' ? state.error : undefined
@@ -64,6 +76,7 @@ export default function AuthPage({ mode }: { mode: Mode }) {
             {t(isRegister ? 'auth.registerSubtitle' : 'auth.signInSubtitle')}
           </p>
 
+          <OAuthButtons />
           <form className="mt-5 space-y-4" onSubmit={onSubmit}>
             {isRegister && (
               <Field label={t('auth.name')} htmlFor="auth-name">

@@ -178,13 +178,21 @@ def test_months_before_the_first_synced_day_are_no_data_not_zero(client):
     assert all(pt["values"]["gross"] is not None for pt in recent)
 
     # Per application: the first day is the app's own (other tests can leave apps with older data).
+    # Data of a provider that another test disconnected is not shown, so it does not count either.
     from sqlalchemy import func, select
 
+    from app.models import Integration
+
+    active = select(Integration.provider).where(
+        Integration.workspace_id == ws_id, Integration.status != "not_connected"
+    )
     checked = 0
     for app in client.get("/api/applications").json():
         with SessionLocal() as db:
             days = [
-                db.scalar(select(func.min(col)).where(model.application_id == app["id"]))
+                db.scalar(
+                    select(func.min(col)).where(model.application_id == app["id"], model.provider.in_(active))
+                )
                 for model, col in (
                     (RevenueRecord, RevenueRecord.occurred_on),
                     (AdMetric, AdMetric.day),

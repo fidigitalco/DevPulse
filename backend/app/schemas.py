@@ -41,6 +41,7 @@ class UserOut(ORM):
     # Operator of this installation (SUPERADMIN_EMAILS); filled in by /api/auth/*.
     is_superadmin: bool = False
     email_verified_at: Timestamp | None = None
+    has_password: bool = True  # false: signs in with Google or Apple only
 
 
 class UserUpdate(BaseModel):
@@ -96,12 +97,20 @@ class VerifyEmailIn(BaseModel):
 
 
 class ChangePasswordIn(BaseModel):
-    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    # Empty for an account that has no password yet; it then needs a recent sign-in instead.
+    current_password: str = Field(default="", max_length=PASSWORD_MAX)
     password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
 
 
 class DeleteAccountIn(BaseModel):
-    password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    password: str = Field(default="", max_length=PASSWORD_MAX)  # empty: see ChangePasswordIn
+
+
+class AuthProvidersOut(BaseModel):
+    """Ways to sign in besides a password that this server has set up."""
+
+    google: bool
+    apple: bool
 
 
 class MembershipOut(BaseModel):

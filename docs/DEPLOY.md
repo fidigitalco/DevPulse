@@ -16,7 +16,7 @@ Open `http://<server>:8000`. Data (SQLite) is stored in the `devpulse-data` volu
 On any Linux VPS with Docker (`curl -fsSL https://get.docker.com | sh`) and ports 80 and 443 open:
 
 ```bash
-git clone https://github.com/fidigitalco/Indie-developer-analityc- devpulse
+git clone https://github.com/fidigitalco/DevPulse devpulse
 cd devpulse
 ./deploy/setup.sh
 ```
@@ -57,7 +57,7 @@ stored credentials (unless you set `DEVPULSE_SECRET_KEY`).
 
 ## Coolify / Dokploy
 
-1. Create a new application from the GitHub repository `fidigitalco/Indie-developer-analityc-`
+1. Create a new application from the GitHub repository `fidigitalco/DevPulse`
    and select the branch you want to deploy.
 2. Build pack: **Dockerfile** (path `Dockerfile`, context `/`). Alternatively choose **Docker Compose** and use
    `docker-compose.yml`.
@@ -80,7 +80,8 @@ stored credentials (unless you set `DEVPULSE_SECRET_KEY`).
 | `SYNC_INTERVAL_HOURS` | `24` | How often each live integration is synced. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS`, `SMTP_SSL` | empty | E-mail: alerts, digest and, with `PUBLIC_URL`, password reset and email confirmation. Set these for a public service: without them a forgotten password needs `python -m app.cli reset-password <email>`. |
 | `INSIGHTS_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | `rules` | Set `anthropic` and a key for AI insights (paid API). |
-| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | empty | "Sign in with Google" for AdMob and Google Ads. Redirect URIs: `<PUBLIC_URL>/api/integrations/admob/oauth/callback` and `…/google_ads/oauth/callback`. |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | empty | "Sign in with Google" for AdMob and Google Ads. Redirect URIs: `<PUBLIC_URL>/api/integrations/admob/oauth/callback` and `…/google_ads/oauth/callback`. With `PUBLIC_URL` it also turns on "Continue with Google" on the sign-in page: see "Signing in with Google and Apple". |
+| `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | empty | "Continue with Apple" on the sign-in page. All four and an `https://` `PUBLIC_URL` are needed. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | empty | Developer token shared by all workspaces; Google has to approve it for Basic access. |
 | `TELEGRAM_BOT_TOKEN` | empty | One Telegram bot for daily reports of every workspace. |
 | `FREE_APP_LIMIT`, `FREE_HISTORY_DAYS` | `2`, `30` | Limits of the free plan, enforced by the API. |
@@ -95,6 +96,28 @@ The full list with comments is in `backend/.env.example`.
 The web app reads one optional build-time variable: `VITE_TELEGRAM_BOT_USERNAME` (the support bot's username,
 without "@"). Pass it as a build argument (`--build-arg VITE_TELEGRAM_BOT_USERNAME=...`) to show a "Telegram support"
 button in Settings → Account; empty = the button is hidden. See `frontend/.env.example`.
+
+## Signing in with Google and Apple
+
+Each button appears on the sign-in and registration pages once its variables are set. `PUBLIC_URL` must be the
+address people actually open.
+
+**Google.** In Google Cloud → APIs & Services → Credentials, open the OAuth client of type *Web application* and add
+the redirect URI `<PUBLIC_URL>/api/auth/oauth/google/callback`. Only the name and e-mail address are asked for.
+Publish the consent screen; while it is in testing, only its test users can sign in.
+
+**Apple** (needs the Apple Developer Program). In Certificates, Identifiers & Profiles:
+
+1. Create a **Services ID**. Its identifier is `APPLE_CLIENT_ID`. Turn on *Sign in with Apple* and configure your
+   domain and the return URL `<PUBLIC_URL>/api/auth/oauth/apple/callback`.
+2. Create a **key** with *Sign in with Apple*. Its ID is `APPLE_KEY_ID`; `APPLE_TEAM_ID` is shown at the top right.
+3. Put the downloaded `.p8` file on one line: `awk 'NF {printf "%s\\n", $0}' AuthKey_XXXX.p8`, as `APPLE_PRIVATE_KEY`.
+4. People may hide their address. To reach them, register your sending domain under *Sign in with Apple for Email
+   Communication*.
+
+An existing account with the same address is opened, not duplicated. If that address had never been confirmed, the
+account's password is removed and its other devices are signed out, because a stranger could have registered it; the
+owner can choose a new password in Settings → Account. `ALLOW_REGISTRATION=false` also stops new accounts here.
 
 ## Before exposing it publicly
 

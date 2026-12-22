@@ -1378,6 +1378,15 @@ const tr: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Aynı sayfada, gizli anahtarın yanında.',
   'ads.byNetwork': 'Reklam ağına göre',
+  'auth.continueGoogle': 'Google ile devam et',
+  'auth.continueApple': 'Apple ile devam et',
+  'auth.or': 'veya',
+  'auth.oauthFailed': 'Giriş tamamlanmadı. Tekrar deneyin.',
+  'auth.oauthUnverified': 'Bu hesabın onaylanmış bir e-posta adresi yok, bu yüzden burada kullanılamaz.',
+  'auth.oauthDisabled': 'Bu hesap devre dışı bırakıldı.',
+  'auth.passwordRemoved': 'Giriş yaptınız. E-posta adresi hiç onaylanmadığı için eski şifre kaldırıldı. Şifreyle de giriş yapmak istiyorsanız yeni bir tane seçin.',
+  'auth.reauth': 'Güvenliğiniz için çıkış yapın, yeniden giriş yapın ve bunu 10 dakika içinde tekrarlayın.',
+  'auth.setPasswordDesc': 'Google veya Apple ile giriş yapıyorsunuz. E-postayla da giriş yapmak için şifre ekleyin.',
 }
 
 export default tr

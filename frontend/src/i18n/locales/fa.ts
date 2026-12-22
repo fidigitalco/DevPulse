@@ -1387,6 +1387,15 @@ const fa: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'در همان صفحه، کنار کلید محرمانه.',
   'ads.byNetwork': 'بر اساس شبکهٔ تبلیغاتی',
+  'auth.continueGoogle': 'ادامه با Google',
+  'auth.continueApple': 'ادامه با Apple',
+  'auth.or': 'یا',
+  'auth.oauthFailed': 'ورود کامل نشد. دوباره تلاش کنید.',
+  'auth.oauthUnverified': 'این حساب نشانی ایمیل تأییدشده ندارد، بنابراین اینجا قابل استفاده نیست.',
+  'auth.oauthDisabled': 'این حساب غیرفعال شده است.',
+  'auth.passwordRemoved': 'وارد شدید. رمز عبور قبلی حذف شد، چون نشانی ایمیل هرگز تأیید نشده بود. اگر می‌خواهید با رمز عبور هم وارد شوید، رمز جدیدی انتخاب کنید.',
+  'auth.reauth': 'برای امنیت شما، خارج شوید، دوباره وارد شوید و این کار را ظرف ۱۰ دقیقه تکرار کنید.',
+  'auth.setPasswordDesc': 'شما با Google یا Apple وارد می‌شوید. برای ورود با ایمیل هم یک رمز عبور اضافه کنید.',
 }
 
 export default fa

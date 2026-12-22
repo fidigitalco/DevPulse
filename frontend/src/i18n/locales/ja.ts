@@ -1378,6 +1378,15 @@ const ja: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials。',
   'cred.levelplay.refresh_token.help': '同じページのシークレットキーの横にあります。',
   'ads.byNetwork': '広告ネットワーク別',
+  'auth.continueGoogle': 'Googleで続ける',
+  'auth.continueApple': 'Appleで続ける',
+  'auth.or': 'または',
+  'auth.oauthFailed': 'サインインが完了しませんでした。もう一度お試しください。',
+  'auth.oauthUnverified': 'このアカウントには確認済みのメールアドレスがないため、ここでは使用できません。',
+  'auth.oauthDisabled': 'このアカウントは無効になっています。',
+  'auth.passwordRemoved': 'サインインしました。メールアドレスが一度も確認されていなかったため、以前のパスワードは削除されました。パスワードでもサインインする場合は、新しいパスワードを設定してください。',
+  'auth.reauth': '安全のため、サインアウトしてからもう一度サインインし、10分以内にこの操作をやり直してください。',
+  'auth.setPasswordDesc': 'GoogleまたはAppleでサインインしています。パスワードを追加すると、メールアドレスでもサインインできます。',
 }
 
 export default ja

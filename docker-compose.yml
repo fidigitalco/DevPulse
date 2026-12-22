@@ -16,9 +16,13 @@ services:
       SUPERADMIN_EMAILS: ${SUPERADMIN_EMAILS:-}         # operator panel at /admin
       DEFAULT_PLAN: ${DEFAULT_PLAN:-free}             # pro: every module unlocked (self-hosting)
       PUBLIC_URL: ${PUBLIC_URL:-}
-      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}         # "Sign in with Google" for AdMob and Google Ads
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}         # signing in with Google; AdMob and Google Ads
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
       GOOGLE_ADS_DEVELOPER_TOKEN: ${GOOGLE_ADS_DEVELOPER_TOKEN:-} # so users do not need their own
+      APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}           # signing in with Apple (Services ID), HTTPS only
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}       # the .p8 file on one line, \n for line breaks
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}     # one bot for everyone, from @BotFather
       SMTP_HOST: ${SMTP_HOST:-}                       # with PUBLIC_URL: password reset and email confirmation
       SMTP_PORT: ${SMTP_PORT:-587}

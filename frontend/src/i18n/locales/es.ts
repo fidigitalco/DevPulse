@@ -1378,6 +1378,15 @@ const es: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'En la misma página, junto a la clave secreta.',
   'ads.byNetwork': 'Por red publicitaria',
+  'auth.continueGoogle': 'Continuar con Google',
+  'auth.continueApple': 'Continuar con Apple',
+  'auth.or': 'o',
+  'auth.oauthFailed': 'El inicio de sesión no se completó. Inténtalo de nuevo.',
+  'auth.oauthUnverified': 'Esta cuenta no tiene un correo confirmado, así que no se puede usar aquí.',
+  'auth.oauthDisabled': 'Esta cuenta está desactivada.',
+  'auth.passwordRemoved': 'Has iniciado sesión. Se eliminó la contraseña anterior porque el correo nunca se había confirmado. Elige una nueva si también quieres entrar con contraseña.',
+  'auth.reauth': 'Por seguridad, cierra sesión, vuelve a entrar y repite esto en menos de 10 minutos.',
+  'auth.setPasswordDesc': 'Entras con Google o Apple. Añade una contraseña para entrar también con tu correo.',
 }
 
 export default es

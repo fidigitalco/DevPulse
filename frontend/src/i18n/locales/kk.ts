@@ -1378,6 +1378,15 @@ const kk: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Сол бетте, құпия кілттің жанында.',
   'ads.byNetwork': 'Жарнама желілері бойынша',
+  'auth.continueGoogle': 'Google арқылы жалғастыру',
+  'auth.continueApple': 'Apple арқылы жалғастыру',
+  'auth.or': 'немесе',
+  'auth.oauthFailed': 'Кіру аяқталмады. Қайталап көріңіз.',
+  'auth.oauthUnverified': 'Бұл аккаунттың расталған email мекенжайы жоқ, сондықтан оны мұнда пайдалануға болмайды.',
+  'auth.oauthDisabled': 'Бұл аккаунт өшірілген.',
+  'auth.passwordRemoved': 'Сіз кірдіңіз. Email мекенжайы ешқашан расталмағандықтан, ескі құпиясөз жойылды. Құпиясөзбен де кіргіңіз келсе, жаңасын таңдаңыз.',
+  'auth.reauth': 'Қауіпсіздік үшін аккаунттан шығып, қайта кіріңіз де, мұны 10 минут ішінде қайталаңыз.',
+  'auth.setPasswordDesc': 'Сіз Google немесе Apple арқылы кіресіз. Email арқылы да кіру үшін құпиясөз қосыңыз.',
 }
 
 export default kk

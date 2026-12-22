@@ -1378,6 +1378,15 @@ const zh: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials。',
   'cred.levelplay.refresh_token.help': '在同一页面，秘密密钥旁边。',
   'ads.byNetwork': '按广告网络',
+  'auth.continueGoogle': '使用 Google 继续',
+  'auth.continueApple': '使用 Apple 继续',
+  'auth.or': '或',
+  'auth.oauthFailed': '登录未完成，请重试。',
+  'auth.oauthUnverified': '此账号没有已验证的邮箱地址，无法在此使用。',
+  'auth.oauthDisabled': '此账号已被停用。',
+  'auth.passwordRemoved': '您已登录。由于邮箱地址从未验证，旧密码已被移除。如果您也想用密码登录，请设置新密码。',
+  'auth.reauth': '为了您的安全，请退出登录后重新登录，并在 10 分钟内重复此操作。',
+  'auth.setPasswordDesc': '您使用 Google 或 Apple 登录。添加密码后也可以用邮箱登录。',
 }
 
 export default zh

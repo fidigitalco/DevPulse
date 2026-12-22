@@ -5,7 +5,7 @@ API clients that cannot use cookies send the same token as ``Authorization: Bear
 get it from the ``Set-Cookie`` header of the register or login response.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from sqlalchemy import delete, func, select
@@ -45,7 +45,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 INVALID_CREDENTIALS = "Invalid email or password"
 
 
-def _set_cookie(response: Response, token: str) -> None:
+def set_session_cookie(response: Response, token: str) -> None:
     cfg = get_settings()
     response.set_cookie(
         COOKIE_NAME,
@@ -112,7 +112,7 @@ def register(db: DB, body: RegisterIn, response: Response, tasks: BackgroundTask
     create_workspace_for_user(db, user, seed_demo=cfg.seed_demo_data)  # commits
     token = create_session(db, user)
     db.commit()
-    _set_cookie(response, token)
+    set_session_cookie(response, token)
     tasks.add_task(send_verification, user.id)
     return _auth_out(db, user)
 
@@ -136,7 +136,7 @@ def login(db: DB, body: LoginIn, request: Request, response: Response):
     user.last_login_at = datetime.now()
     token = create_session(db, user)
     db.commit()
-    _set_cookie(response, token)
+    set_session_cookie(response, token)
     return _auth_out(db, user)
 
 
@@ -214,8 +214,17 @@ def resend_verification(current: CurrentSessionDep, tasks: BackgroundTasks):
     return {"ok": True}
 
 
+RECENT_SIGN_IN = timedelta(minutes=10)
+
+
 def _confirm_password(current, password: str) -> None:
-    """Changing how an account is opened, or closing it, asks for the password again."""
+    """Changing how an account is opened, or closing it, asks for the password again. An account without
+    one (Google or Apple) must have signed in a moment ago."""
+    if current.user.password_hash is None:
+        if datetime.now() - current.session.created_at > RECENT_SIGN_IN:
+            message = "Sign out, sign in again with Google or Apple, and repeat this within 10 minutes."
+            raise HTTPException(403, {"message": message, "code": "reauth"})
+        return
     key = f"confirm|{current.user.id}"
     if login_limiter.is_blocked(key):
         raise HTTPException(429, "Too many failed attempts. Try again in a few minutes.")

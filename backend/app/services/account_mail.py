@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from app.auth.tokens import Kind, create_user_token
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import User
+from app.models import User, UserIdentity
 from app.services.notify import _t, send_email
 
 log = logging.getLogger(__name__)
@@ -29,12 +29,19 @@ def _send(db, user: User, kind: Kind) -> None:
         log.warning("%s e-mail to user %s failed: %s", kind, user.id, type(e).__name__)
 
 
+def _can_have_password(db, user: User) -> bool:
+    """Not the pre-authentication demo user, which has neither a password nor a Google/Apple account."""
+    return user.has_password or bool(
+        db.scalar(select(UserIdentity.id).where(UserIdentity.user_id == user.id).limit(1))
+    )
+
+
 def send_password_reset(email: str) -> None:
     if not get_settings().email_links_configured:
         return
     with SessionLocal() as db:
         user = db.scalar(select(User).where(func.lower(User.email) == email))
-        if user is not None and user.is_active and user.password_hash:
+        if user is not None and user.is_active and _can_have_password(db, user):
             _send(db, user, "reset")
 
 

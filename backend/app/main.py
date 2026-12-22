@@ -24,6 +24,7 @@ from app.api import (
     ingest,
     integrations,
     links,
+    oauth_login,
     push,
     settings,
 )
@@ -117,6 +118,7 @@ def create_app() -> FastAPI:
         billing.router,
         admin.router,
         links.router,
+        oauth_login.router,
         actions.router,
         growth.router,
         channels.router,

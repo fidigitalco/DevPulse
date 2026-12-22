@@ -1378,6 +1378,15 @@ const id: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Di halaman yang sama, di samping kunci rahasia.',
   'ads.byNetwork': 'Per jaringan iklan',
+  'auth.continueGoogle': 'Lanjutkan dengan Google',
+  'auth.continueApple': 'Lanjutkan dengan Apple',
+  'auth.or': 'atau',
+  'auth.oauthFailed': 'Proses masuk tidak selesai. Coba lagi.',
+  'auth.oauthUnverified': 'Akun ini tidak memiliki alamat email terkonfirmasi, jadi tidak bisa digunakan di sini.',
+  'auth.oauthDisabled': 'Akun ini telah dinonaktifkan.',
+  'auth.passwordRemoved': 'Anda sudah masuk. Kata sandi lama dihapus karena alamat email belum pernah dikonfirmasi. Pilih yang baru jika Anda juga ingin masuk dengan kata sandi.',
+  'auth.reauth': 'Demi keamanan, keluar, masuk lagi, lalu ulangi ini dalam 10 menit.',
+  'auth.setPasswordDesc': 'Anda masuk dengan Google atau Apple. Tambahkan kata sandi agar bisa masuk dengan email juga.',
 }
 
 export default id

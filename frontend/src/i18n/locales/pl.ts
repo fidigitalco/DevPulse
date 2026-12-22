@@ -1387,6 +1387,15 @@ const pl: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Na tej samej stronie, obok tajnego klucza.',
   'ads.byNetwork': 'Według sieci reklamowej',
+  'auth.continueGoogle': 'Kontynuuj z Google',
+  'auth.continueApple': 'Kontynuuj z Apple',
+  'auth.or': 'lub',
+  'auth.oauthFailed': 'Logowanie nie zostało ukończone. Spróbuj ponownie.',
+  'auth.oauthUnverified': 'To konto nie ma potwierdzonego adresu e-mail, więc nie można go tu użyć.',
+  'auth.oauthDisabled': 'To konto zostało wyłączone.',
+  'auth.passwordRemoved': 'Zalogowano. Stare hasło zostało usunięte, bo adres e-mail nigdy nie był potwierdzony. Ustaw nowe, jeśli chcesz logować się także hasłem.',
+  'auth.reauth': 'Dla bezpieczeństwa wyloguj się, zaloguj ponownie i powtórz to w ciągu 10 minut.',
+  'auth.setPasswordDesc': 'Logujesz się przez Google lub Apple. Dodaj hasło, aby logować się także e-mailem.',
 }
 
 export default pl

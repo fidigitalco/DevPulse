@@ -23,6 +23,14 @@ export interface User {
   /** Operator of this installation (SUPERADMIN_EMAILS on the server). */
   is_superadmin?: boolean
   email_verified_at?: string | null
+  /** False for an account that signs in with Google or Apple only. */
+  has_password?: boolean
+}
+
+/** Ways to sign in besides a password that the server has set up. */
+export interface AuthProviders {
+  google: boolean
+  apple: boolean
 }
 
 export interface Membership {

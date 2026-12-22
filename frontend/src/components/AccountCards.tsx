@@ -1,11 +1,13 @@
 import { Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { Field, Input } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
+import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
 import { api, ApiError } from '@/lib/api'
 import { PASSWORD_MIN_LENGTH } from '@/lib/types'
@@ -13,6 +15,7 @@ import { PASSWORD_MIN_LENGTH } from '@/lib/types'
 function usePasswordError() {
   const { t } = useT()
   return (e: unknown) => {
+    if (e instanceof ApiError && e.code === 'reauth') return t('auth.reauth')
     if (e instanceof ApiError && e.status === 403) return t('auth.wrongCurrent')
     if (e instanceof ApiError && e.status === 429) return t('auth.tooMany')
     return (e as Error).message
@@ -21,6 +24,11 @@ function usePasswordError() {
 
 export function ChangePasswordCard() {
   const { t } = useT()
+  const { settings, reloadSettings } = useWorkspace()
+  // Accounts opened with Google or Apple have no password until they choose one here.
+  const hasPassword = settings?.user.has_password !== false
+  const [params] = useSearchParams()
+  const removed = !hasPassword && params.get('password_removed') === '1'
   const toast = useToast()
   const explain = usePasswordError()
   const [current, setCurrent] = useState('')
@@ -31,7 +39,7 @@ export function ChangePasswordCard() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy || short || !current || !next) return
+    if (busy || short || (hasPassword && !current) || !next) return
     setBusy(true)
     setError(null)
     try {
@@ -39,6 +47,7 @@ export function ChangePasswordCard() {
       setCurrent('')
       setNext('')
       toast(t('auth.passwordChanged'))
+      if (!hasPassword) await reloadSettings()
     } catch (err) {
       setError(explain(err))
     } finally {
@@ -48,24 +57,34 @@ export function ChangePasswordCard() {
 
   return (
     <Card>
-      <CardHeader title={t('auth.changePassword')} description={t('auth.changePasswordDesc')} />
+      <CardHeader
+        title={t(hasPassword ? 'auth.changePassword' : 'auth.setPassword')}
+        description={t(hasPassword ? 'auth.changePasswordDesc' : 'auth.setPasswordDesc')}
+      />
+      {removed && (
+        <p role="status" className="mx-4 mt-4 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-fg">
+          {t('auth.passwordRemoved')}
+        </p>
+      )}
       <form onSubmit={submit}>
         <div className="grid gap-4 p-4 sm:grid-cols-2">
-          <Field label={t('auth.currentPassword')} htmlFor="pw-current" error={error}>
-            <Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-          </Field>
+          {hasPassword && (
+            <Field label={t('auth.currentPassword')} htmlFor="pw-current" error={error}>
+              <Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+            </Field>
+          )}
           <Field
             label={t('auth.newPassword')}
             htmlFor="pw-new"
             hint={t('auth.passwordHint', { min: PASSWORD_MIN_LENGTH })}
-            error={short ? t('auth.passwordHint', { min: PASSWORD_MIN_LENGTH }) : null}
+            error={short ? t('auth.passwordHint', { min: PASSWORD_MIN_LENGTH }) : hasPassword ? null : error}
           >
             <Input id="pw-new" type="password" autoComplete="new-password" maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} />
           </Field>
         </div>
         <div className="flex justify-end border-t border-border px-4 py-3">
-          <Button type="submit" variant="primary" loading={busy} disabled={!current || !next || short}>
-            {t('auth.changePassword')}
+          <Button type="submit" variant="primary" loading={busy} disabled={(hasPassword && !current) || !next || short}>
+            {t(hasPassword ? 'auth.changePassword' : 'auth.setPassword')}
           </Button>
         </div>
       </form>
@@ -76,6 +95,8 @@ export function ChangePasswordCard() {
 export function DeleteAccountCard() {
   const { t } = useT()
   const { signOut } = useAuth()
+  const { settings } = useWorkspace()
+  const hasPassword = settings?.user.has_password !== false
   const explain = usePasswordError()
   const [open, setOpen] = useState(false)
   const [password, setPassword] = useState('')
@@ -88,7 +109,7 @@ export function DeleteAccountCard() {
   }
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!password || busy) return
+    if ((hasPassword && !password) || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -115,7 +136,7 @@ export function DeleteAccountCard() {
         footer={
           <>
             <Button onClick={close}>{t('common.cancel')}</Button>
-            <Button variant="danger" type="submit" form="delete-account" loading={busy} disabled={!password}>
+            <Button variant="danger" type="submit" form="delete-account" loading={busy} disabled={hasPassword && !password}>
               {t('common.delete')}
             </Button>
           </>
@@ -123,16 +144,24 @@ export function DeleteAccountCard() {
       >
         <form id="delete-account" onSubmit={submit} className="space-y-4">
           <p className="text-[13px] leading-relaxed text-muted">{t('auth.deleteAccountBody')}</p>
-          <Field label={t('auth.currentPassword')} htmlFor="pw-delete" error={error}>
-            <Input
-              id="pw-delete"
-              type="password"
-              autoComplete="current-password"
-              data-autofocus
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
+          {hasPassword ? (
+            <Field label={t('auth.currentPassword')} htmlFor="pw-delete" error={error}>
+              <Input
+                id="pw-delete"
+                type="password"
+                autoComplete="current-password"
+                data-autofocus
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+          ) : (
+            error && (
+              <p role="alert" className="text-xs text-neg">
+                {error}
+              </p>
+            )
+          )}
         </form>
       </Modal>
     </Card>

@@ -1378,6 +1378,15 @@ const fr: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Sur la même page, à côté de la clé secrète.',
   'ads.byNetwork': 'Par réseau publicitaire',
+  'auth.continueGoogle': 'Continuer avec Google',
+  'auth.continueApple': 'Continuer avec Apple',
+  'auth.or': 'ou',
+  'auth.oauthFailed': 'La connexion n’a pas abouti. Réessayez.',
+  'auth.oauthUnverified': 'Ce compte n’a pas d’adresse e-mail confirmée et ne peut pas être utilisé ici.',
+  'auth.oauthDisabled': 'Ce compte a été désactivé.',
+  'auth.passwordRemoved': 'Vous êtes connecté. L’ancien mot de passe a été supprimé, car l’adresse e-mail n’avait jamais été confirmée. Choisissez-en un nouveau pour vous connecter aussi par mot de passe.',
+  'auth.reauth': 'Par sécurité, déconnectez-vous, reconnectez-vous et recommencez dans les 10 minutes.',
+  'auth.setPasswordDesc': 'Vous vous connectez avec Google ou Apple. Ajoutez un mot de passe pour vous connecter aussi par e-mail.',
 }
 
 export default fr

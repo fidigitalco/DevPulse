@@ -1378,6 +1378,15 @@ const ko: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': '같은 페이지의 비밀 키 옆에 있습니다.',
   'ads.byNetwork': '광고 네트워크별',
+  'auth.continueGoogle': 'Google로 계속하기',
+  'auth.continueApple': 'Apple로 계속하기',
+  'auth.or': '또는',
+  'auth.oauthFailed': '로그인이 완료되지 않았습니다. 다시 시도하세요.',
+  'auth.oauthUnverified': '이 계정에는 확인된 이메일 주소가 없어 여기에서 사용할 수 없습니다.',
+  'auth.oauthDisabled': '이 계정은 비활성화되었습니다.',
+  'auth.passwordRemoved': '로그인되었습니다. 이메일 주소가 확인된 적이 없어 이전 비밀번호를 삭제했습니다. 비밀번호로도 로그인하려면 새 비밀번호를 설정하세요.',
+  'auth.reauth': '안전을 위해 로그아웃한 뒤 다시 로그인하고 10분 안에 이 작업을 다시 하세요.',
+  'auth.setPasswordDesc': 'Google 또는 Apple로 로그인합니다. 이메일로도 로그인하려면 비밀번호를 추가하세요.',
 }
 
 export default ko

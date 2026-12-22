@@ -1378,6 +1378,15 @@ const uk: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'На тій самій сторінці, поруч із секретним ключем.',
   'ads.byNetwork': 'За рекламними мережами',
+  'auth.continueGoogle': 'Продовжити з Google',
+  'auth.continueApple': 'Продовжити з Apple',
+  'auth.or': 'або',
+  'auth.oauthFailed': 'Вхід не завершено. Спробуйте ще раз.',
+  'auth.oauthUnverified': 'Цей обліковий запис не має підтвердженої адреси пошти, тому його не можна використати тут.',
+  'auth.oauthDisabled': 'Цей обліковий запис вимкнено.',
+  'auth.passwordRemoved': 'Ви увійшли. Старий пароль видалено, бо адресу пошти не було підтверджено. Задайте новий, якщо хочете входити й за паролем.',
+  'auth.reauth': 'Для безпеки вийдіть, увійдіть знову й повторіть це протягом 10 хвилин.',
+  'auth.setPasswordDesc': 'Ви входите через Google або Apple. Додайте пароль, щоб входити й поштою.',
 }
 
 export default uk

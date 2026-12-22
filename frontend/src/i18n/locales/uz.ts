@@ -1378,6 +1378,15 @@ const uz: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'Oʻsha sahifada, maxfiy kalit yonida.',
   'ads.byNetwork': 'Reklama tarmogʻi boʻyicha',
+  'auth.continueGoogle': 'Google bilan davom etish',
+  'auth.continueApple': 'Apple bilan davom etish',
+  'auth.or': 'yoki',
+  'auth.oauthFailed': 'Kirish yakunlanmadi. Qayta urinib ko‘ring.',
+  'auth.oauthUnverified': 'Bu hisobning tasdiqlangan email manzili yo‘q, shuning uchun bu yerda ishlatib bo‘lmaydi.',
+  'auth.oauthDisabled': 'Bu hisob o‘chirib qo‘yilgan.',
+  'auth.passwordRemoved': 'Siz kirdingiz. Email manzili hech qachon tasdiqlanmagani uchun eski parol olib tashlandi. Parol bilan ham kirmoqchi bo‘lsangiz, yangisini tanlang.',
+  'auth.reauth': 'Xavfsizlik uchun hisobdan chiqing, qayta kiring va buni 10 daqiqa ichida takrorlang.',
+  'auth.setPasswordDesc': 'Siz Google yoki Apple orqali kirasiz. Email bilan ham kirish uchun parol qo‘shing.',
 }
 
 export default uz

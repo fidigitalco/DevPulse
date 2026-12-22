@@ -1387,6 +1387,15 @@ const ar: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'في الصفحة نفسها، بجانب المفتاح السري.',
   'ads.byNetwork': 'حسب شبكة الإعلانات',
+  'auth.continueGoogle': 'المتابعة باستخدام Google',
+  'auth.continueApple': 'المتابعة باستخدام Apple',
+  'auth.or': 'أو',
+  'auth.oauthFailed': 'لم يكتمل تسجيل الدخول. حاول مرة أخرى.',
+  'auth.oauthUnverified': 'لا يملك هذا الحساب بريدًا إلكترونيًا مؤكدًا، لذلك لا يمكن استخدامه هنا.',
+  'auth.oauthDisabled': 'تم تعطيل هذا الحساب.',
+  'auth.passwordRemoved': 'تم تسجيل دخولك. أُزيلت كلمة المرور القديمة لأن البريد الإلكتروني لم يُؤكَّد قط. اختر كلمة مرور جديدة إذا أردت تسجيل الدخول بها أيضًا.',
+  'auth.reauth': 'حفاظًا على أمانك، سجّل الخروج ثم سجّل الدخول من جديد وكرّر ذلك خلال 10 دقائق.',
+  'auth.setPasswordDesc': 'أنت تسجّل الدخول عبر Google أو Apple. أضف كلمة مرور لتسجيل الدخول ببريدك الإلكتروني أيضًا.',
 }
 
 export default ar

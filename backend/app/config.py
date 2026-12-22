@@ -71,6 +71,23 @@ class Settings(BaseSettings):
     def google_oauth_configured(self) -> bool:
         return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
 
+    # --- Signing in to DevPulse itself. Google uses the OAuth client above; its redirect URI is
+    # <PUBLIC_URL>/api/auth/oauth/google/callback. Apple needs a Services ID (the client ID), a key with
+    # "Sign in with Apple" and the return URL <PUBLIC_URL>/api/auth/oauth/apple/callback (HTTPS only).
+    apple_client_id: str = ""
+    apple_team_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: str = ""  # contents of the .p8 file; line breaks may be written as \n
+
+    @property
+    def google_login_configured(self) -> bool:
+        return self.google_oauth_configured and bool(self.public_url)
+
+    @property
+    def apple_login_configured(self) -> bool:
+        keys = (self.apple_client_id, self.apple_team_id, self.apple_key_id, self.apple_private_key)
+        return all(keys) and self.public_url.startswith("https://")
+
     # --- Google Ads (optional): the developer token of your Google Ads manager account. With it (and the
     # OAuth client above) users sign in with Google; without it each user pastes their own token.
     google_ads_developer_token: str = ""

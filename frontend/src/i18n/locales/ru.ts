@@ -1378,6 +1378,15 @@ const ru: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'На той же странице, рядом с секретным ключом.',
   'ads.byNetwork': 'По рекламным сетям',
+  'auth.continueGoogle': 'Продолжить с Google',
+  'auth.continueApple': 'Продолжить с Apple',
+  'auth.or': 'или',
+  'auth.oauthFailed': 'Вход не завершён. Попробуйте ещё раз.',
+  'auth.oauthUnverified': 'У этого аккаунта нет подтверждённого адреса почты, поэтому его нельзя использовать здесь.',
+  'auth.oauthDisabled': 'Этот аккаунт отключён.',
+  'auth.passwordRemoved': 'Вы вошли. Старый пароль удалён, потому что адрес почты не был подтверждён. Задайте новый, если хотите входить и по паролю.',
+  'auth.reauth': 'Для безопасности выйдите, войдите снова и повторите это в течение 10 минут.',
+  'auth.setPasswordDesc': 'Вы входите через Google или Apple. Добавьте пароль, чтобы входить и по почте.',
 }
 
 export default ru

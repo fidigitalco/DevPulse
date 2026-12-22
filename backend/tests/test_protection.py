@@ -12,6 +12,7 @@ from app.main import app
 
 PUBLIC = {
     ("GET", "/api/health"),
+    ("GET", "/api/auth/providers"),
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/forgot-password"),

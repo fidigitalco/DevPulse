@@ -1433,6 +1433,15 @@ const en = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'On the same page, next to the secret key.',
   'ads.byNetwork': 'By ad network',
+  'auth.continueGoogle': 'Continue with Google',
+  'auth.continueApple': 'Continue with Apple',
+  'auth.or': 'or',
+  'auth.oauthFailed': 'The sign-in did not finish. Try again.',
+  'auth.oauthUnverified': 'This account has no confirmed email address, so it cannot be used here.',
+  'auth.oauthDisabled': 'This account has been disabled.',
+  'auth.passwordRemoved': 'You are signed in. The old password was removed because the email address had never been confirmed. Choose a new one if you also want to sign in with a password.',
+  'auth.reauth': 'For your safety, sign out, sign in again and repeat this within 10 minutes.',
+  'auth.setPasswordDesc': 'You sign in with Google or Apple. Add a password to sign in with your email too.',
 } as const
 
 export type MessageKey = keyof typeof en

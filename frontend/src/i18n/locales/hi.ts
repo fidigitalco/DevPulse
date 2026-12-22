@@ -1387,6 +1387,15 @@ const hi: Messages = {
   'cred.secret_key.help': 'LevelPlay → My account → API credentials.',
   'cred.levelplay.refresh_token.help': 'उसी पेज पर, सीक्रेट की के बगल में।',
   'ads.byNetwork': 'विज्ञापन नेटवर्क के अनुसार',
+  'auth.continueGoogle': 'Google से जारी रखें',
+  'auth.continueApple': 'Apple से जारी रखें',
+  'auth.or': 'या',
+  'auth.oauthFailed': 'साइन-इन पूरा नहीं हुआ। फिर कोशिश करें।',
+  'auth.oauthUnverified': 'इस खाते में पुष्टि किया हुआ ईमेल पता नहीं है, इसलिए इसे यहाँ इस्तेमाल नहीं किया जा सकता।',
+  'auth.oauthDisabled': 'यह खाता बंद कर दिया गया है।',
+  'auth.passwordRemoved': 'आप साइन इन हैं। पुराना पासवर्ड हटा दिया गया, क्योंकि ईमेल पते की पुष्टि कभी नहीं हुई थी। अगर आप पासवर्ड से भी साइन इन करना चाहते हैं, तो नया पासवर्ड चुनें।',
+  'auth.reauth': 'आपकी सुरक्षा के लिए साइन आउट करें, फिर से साइन इन करें और 10 मिनट के अंदर यह दोहराएँ।',
+  'auth.setPasswordDesc': 'आप Google या Apple से साइन इन करते हैं। ईमेल से भी साइन इन करने के लिए पासवर्ड जोड़ें।',
 }
 
 export default hi
