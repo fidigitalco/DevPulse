@@ -1,3 +1,6 @@
+import ru from './ru'
+import tr from './tr'
+
 /**
  * Text of the public landing page. English is the source; a language without its own copy
  * reads the English one (see `landingFor`).
@@ -29,7 +32,7 @@ const en: LandingContent = {
     eyebrow: 'For indie developers and small studios',
     title: 'All your app revenue,',
     titleAccent: 'one dashboard.',
-    body: 'DevPulse brings App Store, Google Play, AdMob, RevenueCat and Stripe together with your own users, crashes and feedback. See what you earn, what changed and why, without opening five consoles every morning.',
+    body: 'Your stores, subscriptions, ad revenue and ad spend in one place. See what you earned, what the ads cost and what is left, without opening ten consoles every morning.',
     primary: 'Start free',
     secondary: 'Sign in',
     note: 'Starts with demo data, so you can explore before connecting anything.',
@@ -42,7 +45,10 @@ const en: LandingContent = {
     items: [
       { title: 'Revenue, net of everything', body: 'Gross, refunds, store commissions and net, by app, store and day. Each transaction counted once, even when two providers report it.' },
       { title: 'Subscriptions', body: 'MRR, ARR, active, new and cancelled subscriptions, 30-day churn and ARPU across iOS, Android and the web.' },
-      { title: 'Advertising', body: 'AdMob earnings, impressions, CTR and eCPM next to your store revenue, so you see the whole picture.' },
+      { title: 'What is left after ads', body: 'Apple Ads, Google Ads and Meta Ads spend next to real store income: ROAS, cost per install and what remains, for every app and campaign.' },
+      { title: 'Ad revenue', body: 'AdMob, AppLovin MAX and Unity LevelPlay earnings, impressions and eCPM, with money that two of them report counted once.' },
+      { title: 'Store reviews', body: 'App Store and Google Play reviews in one list. Filter by rating, find the unanswered ones and reply from DevPulse.' },
+      { title: 'A report in Telegram, Slack or Discord', body: 'Yesterday in one message every morning, and an alert when revenue changes sharply or a sync fails.' },
       { title: 'Insights in plain language', body: '“Cancellations rose 18%”, “Vyntro’s eCPM is falling”. DevPulse compares every period with the one before and tells you what matters.' },
       { title: 'Your users, not just your sales', body: 'A small SDK shows who uses your apps, where they came from, who pays and who is on a trial.' },
       { title: 'Crashes, logs, feedback, push', body: 'Grouped crashes, searchable logs, in-app feedback and push notifications to any segment, in the same place.' },
@@ -53,33 +59,33 @@ const en: LandingContent = {
     desc: 'No code needed for revenue. The SDK is optional.',
     steps: [
       { title: 'Create an account', body: 'Your workspace opens with demo data for four sample apps, so every page already has something to show.' },
-      { title: 'Connect read-only keys', body: 'Paste App Store Connect, Google Play, AdMob, RevenueCat or Stripe keys. The first sync loads the last 90 days.' },
+      { title: 'Connect read-only keys', body: 'Paste the keys of your stores, payment and ad accounts; every step is explained. The first sync loads the last 90 days.' },
       { title: 'Add the SDK when you want more', body: 'Copy one file or call a plain HTTPS endpoint to unlock users, sources, crashes, logs and feedback.' },
     ],
   },
   trust: {
     title: 'Your keys and data stay yours',
-    body: 'DevPulse runs on your own server or a single Docker container. Nothing is sent to us.',
+    body: 'Use DevPulse here, or run it on your own server as a single Docker container.',
     points: [
       'Read-only keys are enough; full Stripe secret keys are refused on purpose.',
       'Keys are verified, encrypted at rest and never sent back to the browser.',
       'Self-host on any Docker host, Coolify or Dokploy; SQLite or PostgreSQL.',
-      'Delete a user’s personal data with one call; logs and events expire automatically.',
+      'Delete your account and all of its data yourself, at any time.',
     ],
   },
   pricing: {
     title: 'Simple plans',
-    desc: 'Start free with one app. Pro opens your whole store.',
+    desc: 'Start free with two apps. Pro opens everything, for as many apps as you have.',
     free: {
       name: 'Free',
-      tagline: 'A first look, with one app',
-      items: ['Dashboard of one app', 'All five integrations', 'SDK data is collected from day one'],
+      tagline: 'For your first apps',
+      items: ['Dashboard of 2 apps', 'The last 30 days', 'All 12 integrations', 'SDK data is collected from day one'],
       cta: 'Start free',
     },
     pro: {
       name: 'Pro',
       tagline: 'Money plus the people behind it',
-      items: ['Everything in Free, for all your apps', 'Revenue, Subscriptions, Advertising', 'Insights, e-mail alerts and weekly digest', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications', 'SDK data is collected on every plan'],
+      items: ['Unlimited apps and full history', 'Ad spend, ROAS and what is left after ads', 'Revenue, Subscriptions, Advertising', 'Store reviews with replies', 'Telegram, Slack and Discord reports', 'Insights, e-mail alerts and weekly digest', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications'],
       cta: 'Try it with demo data',
       badge: 'Most popular',
     },
@@ -89,12 +95,13 @@ const en: LandingContent = {
     title: 'Questions',
     items: [
       { q: 'Do I need to write code?', a: 'Not for revenue, subscriptions and ads: those come from read-only keys. Only the user, crash, log and feedback pages need the SDK in your app.' },
-      { q: 'Which platforms are supported?', a: 'App Store Connect (iOS, macOS), Google Play Console, AdMob, RevenueCat and Stripe. The SDK works from JavaScript, React Native, Kotlin, Swift, Flutter, Unity or any backend.' },
-      { q: 'Is my data safe?', a: 'DevPulse runs on your server. Keys are encrypted, read-only access is enough, and nothing is shared with third parties.' },
+      { q: 'Which platforms are supported?', a: 'App Store Connect, Google Play Console and RevenueCat; Stripe, Paddle and Lemon Squeezy; AdMob, AppLovin MAX and Unity LevelPlay; Apple Ads, Google Ads and Meta Ads. Any other ad channel can be added by hand or from a CSV file. The SDK works from JavaScript, React Native, Kotlin, Swift, Flutter, Unity or any backend.' },
+      { q: 'Is “after ad spend” my profit?', a: 'No. It is net revenue minus what your ads cost. Taxes, salaries, servers and other costs are not in it, and DevPulse says so wherever the number appears.' },
+      { q: 'Is my data safe?', a: 'Keys are encrypted and never sent back to the browser, and read-only access is enough. If you prefer, run DevPulse on your own server.' },
       { q: 'Can I try it without connecting anything?', a: 'Yes. Every new workspace starts with clearly labelled demo data, and a guided tour shows where everything is.' },
     ],
   },
-  final: { title: 'Stop opening five consoles every morning.', body: 'Create a workspace and explore with demo data in under a minute.', cta: 'Create your workspace' },
+  final: { title: 'Stop opening ten consoles every morning.', body: 'Create a workspace and explore with demo data in under a minute.', cta: 'Create your workspace' },
   footer: { tagline: 'Revenue & analytics for indie developers', language: 'Language' },
 }
 
@@ -104,7 +111,7 @@ const az: LandingContent = {
     eyebrow: 'Müstəqil tərtibatçılar və kiçik studiyalar üçün',
     title: 'Tətbiqlərinin bütün gəliri',
     titleAccent: 'bir paneldə.',
-    body: 'DevPulse App Store, Google Play, AdMob, RevenueCat və Stripe məlumatlarını öz istifadəçilərin, çökmələr və rəylərlə bir yerə toplayır. Hər səhər beş konsol açmadan nə qazandığını, nəyin dəyişdiyini və niyə dəyişdiyini gör.',
+    body: 'Mağazalar, abunələr, reklam gəliri və reklam xərci bir yerdə. Hər səhər on konsol açmadan nə qazandığını, reklamın neçəyə başa gəldiyini və nə qaldığını gör.',
     primary: 'Pulsuz başla',
     secondary: 'Daxil ol',
     note: 'Demo məlumatlarla açılır: heç nə qoşmadan əvvəl hər şeyə baxa bilərsən.',
@@ -117,7 +124,10 @@ const az: LandingContent = {
     items: [
       { title: 'Gəlir, hər şey çıxıldıqdan sonra', body: 'Ümumi gəlir, geri qaytarmalar, mağaza komissiyaları və xalis gəlir: tətbiqə, mağazaya və günə görə. İki provayder eyni əməliyyatı göndərsə belə, o bir dəfə sayılır.' },
       { title: 'Abunələr', body: 'iOS, Android və veb üzrə MRR, ARR, aktiv, yeni və ləğv olunmuş abunələr, 30 günlük churn və ARPU.' },
-      { title: 'Reklam', body: 'AdMob qazancı, göstərişlər, CTR və eCPM mağaza gəlirinin yanında: tam mənzərəni görürsən.' },
+      { title: 'Reklamdan sonra nə qalır', body: 'Apple Ads, Google Ads və Meta Ads xərci real mağaza gəlirinin yanında: hər tətbiq və kampaniya üzrə ROAS, quraşdırma dəyəri və qalan məbləğ.' },
+      { title: 'Reklam gəliri', body: 'AdMob, AppLovin MAX və Unity LevelPlay qazancı, göstərişlər və eCPM. İkisinin bildirdiyi eyni pul bir dəfə sayılır.' },
+      { title: 'Mağaza rəyləri', body: 'App Store və Google Play rəyləri bir siyahıda. Reytinqə görə süz, cavabsızları tap və birbaşa DevPulse-dan cavab yaz.' },
+      { title: 'Telegram, Slack və ya Discord-da hesabat', body: 'Hər səhər dünənin nəticəsi bir mesajda. Gəlir kəskin dəyişəndə və ya sinxronizasiya alınmayanda xəbərdarlıq.' },
       { title: 'Sadə dildə təhlillər', body: '"Ləğvetmələr 18% artıb", "Vyntro-nun eCPM-i düşür". DevPulse hər dövrü əvvəlki ilə müqayisə edir və vacib olanı deyir.' },
       { title: 'Təkcə satışlar yox, istifadəçilər də', body: 'Kiçik SDK tətbiqindən kimin istifadə etdiyini, haradan gəldiyini, kimin ödədiyini və kimin sınaq müddətində olduğunu göstərir.' },
       { title: 'Çökmələr, loqlar, rəylər, push', body: 'Qruplaşdırılmış çökmələr, axtarışlı loqlar, tətbiqdaxili rəylər və istənilən seqmentə push bildirişləri. Hamısı bir yerdə.' },
@@ -128,33 +138,33 @@ const az: LandingContent = {
     desc: 'Gəlir üçün kod lazım deyil. SDK isə istəyə görədir.',
     steps: [
       { title: 'Hesab yarat', body: 'İş sahən dörd nümunə tətbiqin demo məlumatları ilə açılır: hər səhifədə artıq baxmalı nəsə olur.' },
-      { title: 'Yalnız oxuma açarlarını qoş', body: 'App Store Connect, Google Play, AdMob, RevenueCat və ya Stripe açarlarını yapışdır. İlk sinxronizasiya son 90 günü yükləyir.' },
+      { title: 'Yalnız oxuma açarlarını qoş', body: 'Mağaza, ödəniş və reklam hesablarının açarlarını yapışdır, hər addım izah olunur. İlk sinxronizasiya son 90 günü yükləyir.' },
       { title: 'Daha çoxu lazım olanda SDK əlavə et', body: 'Bir faylı kopyala və ya adi HTTPS endpoint-ə müraciət et: istifadəçilər, mənbələr, çökmələr, loqlar və rəylər açılır.' },
     ],
   },
   trust: {
     title: 'Açarların və məlumatların sənin olaraq qalır',
-    body: 'DevPulse öz serverində və ya tək Docker konteynerində işləyir. Bizə heç nə göndərilmir.',
+    body: 'DevPulse-dan burada istifadə et və ya onu öz serverində tək Docker konteynerində işlət.',
     points: [
       'Yalnız oxuma açarları kifayətdir. Tam Stripe secret key-i qəsdən qəbul olunmur.',
       'Açarlar yoxlanılır, şifrələnmiş saxlanılır və heç vaxt brauzerə qaytarılmır.',
       'İstənilən Docker hostunda, Coolify və ya Dokploy-da işləyir. SQLite və ya PostgreSQL.',
-      'İstifadəçinin şəxsi məlumatları bir çağırışla silinir. Loqlar və hadisələr avtomatik silinir.',
+      'Hesabını və onun bütün məlumatlarını istənilən vaxt özün silə bilərsən.',
     ],
   },
   pricing: {
     title: 'Sadə planlar',
-    desc: 'Bir tətbiqlə pulsuz başla. Pro bütün mağazanı açır.',
+    desc: 'İki tətbiqlə pulsuz başla. Pro hər şeyi açır, neçə tətbiqin olursa olsun.',
     free: {
       name: 'Pulsuz',
-      tagline: 'Bir tətbiqlə ilk tanışlıq',
-      items: ['Bir tətbiqin idarə paneli', 'Beş inteqrasiyanın hamısı', 'SDK məlumatları ilk gündən toplanır'],
+      tagline: 'İlk tətbiqlərin üçün',
+      items: ['2 tətbiqin idarə paneli', 'Son 30 gün', '12 inteqrasiyanın hamısı', 'SDK məlumatları ilk gündən toplanır'],
       cta: 'Pulsuz başla',
     },
     pro: {
       name: 'Pro',
       tagline: 'Pul və onun arxasındakı insanlar',
-      items: ['Pulsuz plandakı hər şey, bütün tətbiqlər üçün', 'Gəlir, Abunələr, Reklam', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loqlar, Rəylər', 'Push bildirişləri', 'SDK məlumatları bütün planlarda toplanır'],
+      items: ['Limitsiz tətbiq və bütün tarixçə', 'Reklam xərci, ROAS və reklamdan sonra qalan məbləğ', 'Gəlir, Abunələr, Reklam', 'Mağaza rəyləri və onlara cavab', 'Telegram, Slack və Discord hesabatları', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loqlar, Rəylər', 'Push bildirişləri'],
       cta: 'Demo məlumatlarla sına',
       badge: 'Ən populyar',
     },
@@ -164,16 +174,17 @@ const az: LandingContent = {
     title: 'Suallar',
     items: [
       { q: 'Kod yazmalıyam?', a: 'Gəlir, abunə və reklam üçün yox: onlar yalnız oxuma açarlarından gəlir. Yalnız istifadəçi, çökmə, log və rəy səhifələri üçün tətbiqində SDK lazımdır.' },
-      { q: 'Hansı platformalar dəstəklənir?', a: 'App Store Connect (iOS, macOS), Google Play Console, AdMob, RevenueCat və Stripe. SDK JavaScript, React Native, Kotlin, Swift, Flutter, Unity və istənilən backend-dən işləyir.' },
-      { q: 'Məlumatlarım təhlükəsizdirmi?', a: 'DevPulse sənin serverində işləyir. Açarlar şifrələnir, yalnız oxuma icazəsi kifayətdir və heç nə üçüncü tərəflə paylaşılmır.' },
+      { q: 'Hansı platformalar dəstəklənir?', a: 'App Store Connect, Google Play Console və RevenueCat; Stripe, Paddle və Lemon Squeezy; AdMob, AppLovin MAX və Unity LevelPlay; Apple Ads, Google Ads və Meta Ads. Qalan reklam kanallarını əl ilə və ya CSV faylı ilə əlavə etmək olur. SDK JavaScript, React Native, Kotlin, Swift, Flutter, Unity və istənilən backend-dən işləyir.' },
+      { q: '“Reklam xərcindən sonra” mənim mənfəətimdir?', a: 'Xeyr. Bu, xalis gəlirdən reklam xərci çıxılmış məbləğdir. Vergilər, maaşlar, serverlər və digər xərclər daxil deyil. DevPulse bunu rəqəmin göründüyü hər yerdə yazır.' },
+      { q: 'Məlumatlarım təhlükəsizdirmi?', a: 'Açarlar şifrələnir və heç vaxt brauzerə qaytarılmır, yalnız oxuma icazəsi kifayətdir. İstəsən, DevPulse-u öz serverində işlədə bilərsən.' },
       { q: 'Heç nə qoşmadan yoxlaya bilərəm?', a: 'Bəli. Hər yeni iş sahəsi aydın işarələnmiş demo məlumatlarla açılır, bələdçi tur isə hər şeyin harada olduğunu göstərir.' },
     ],
   },
-  final: { title: 'Hər səhər beş konsol açmağa son.', body: 'İş sahəsi yarat və bir dəqiqədən az müddətdə demo məlumatlarla hər şeyə bax.', cta: 'İş sahəni yarat' },
+  final: { title: 'Hər səhər on konsol açmağa son.', body: 'İş sahəsi yarat və bir dəqiqədən az müddətdə demo məlumatlarla hər şeyə bax.', cta: 'İş sahəni yarat' },
   footer: { tagline: 'Müstəqil tərtibatçılar üçün gəlir və analitika', language: 'Dil' },
 }
 
-const BY_LANG: Record<string, LandingContent> = { en, az }
+const BY_LANG: Record<string, LandingContent> = { en, az, tr, ru }
 
 export function landingFor(code: string): LandingContent {
   return BY_LANG[code] ?? en

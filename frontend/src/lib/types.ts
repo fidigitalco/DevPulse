@@ -22,6 +22,7 @@ export interface User {
   language: string | null
   /** Operator of this installation (SUPERADMIN_EMAILS on the server). */
   is_superadmin?: boolean
+  email_verified_at?: string | null
 }
 
 export interface Membership {
@@ -56,6 +57,10 @@ export interface Currency {
 
 export interface ServerFeatures {
   email: boolean
+  /** Password reset and verification links can be sent (SMTP and PUBLIC_URL). */
+  email_links: boolean
+  /** The server has a Telegram bot of its own. */
+  telegram_bot: boolean
   ai_insights: boolean
   scheduler: boolean
   sync_interval_hours: number
@@ -67,6 +72,7 @@ export type ProFeature =
   | 'advertising'
   | 'insights'
   | 'users' | 'premium' | 'sources' | 'feedback' | 'crashes' | 'logs' | 'push'
+  | 'ad_spend' | 'reviews' | 'channels'
 
 export interface PlanInfo {
   plan: 'free' | 'pro'
@@ -77,6 +83,8 @@ export interface PlanInfo {
   billing_configured: boolean
   managed_by_server: boolean
   has_subscription: boolean
+  free_app_limit: number
+  free_history_days: number
 }
 
 export interface BillingSubscription {
@@ -194,6 +202,8 @@ export interface Integration {
   docs_url: string
   status: ConnectionStatus
   live_supported: boolean
+  /** The provider has demo data; the others can only be connected live. */
+  demo_supported: boolean
   credential_fields: CredentialField[]
   last_synced_at: string | null
   last_error: string | null
@@ -260,6 +270,77 @@ export interface AnalyticsResponse {
   series: SeriesPoint[]
   breakdowns: Record<string, BreakdownItem[]>
   assumptions: string[]
+}
+
+export interface AdCampaign {
+  id: number
+  application_id: number | null
+  provider: string
+  channel: string
+  name: string
+  is_demo: boolean
+}
+
+export interface ManualSpendInput {
+  channel: string
+  campaign: string
+  application_id: number | null
+  start: string
+  end: string
+  amount_minor: number
+  currency: string
+  impressions: number
+  clicks: number
+  installs: number
+}
+
+export interface SpendImportResult {
+  rows: number
+  campaigns: number
+  skipped: number
+  errors: string[]
+}
+
+export interface StoreReview {
+  id: number
+  application_id: number
+  provider: string
+  rating: number
+  title: string
+  body: string
+  author: string
+  territory: string
+  language: string
+  app_version: string
+  reviewed_at: string
+  reply: string | null
+  replied_at: string | null
+  is_demo: boolean
+}
+
+export interface ReviewsData {
+  total: number
+  average: number | null
+  counts: Record<string, number>
+  unanswered: number
+  items: StoreReview[]
+}
+
+export type ChannelKind = 'telegram' | 'slack' | 'discord'
+
+export interface MessageChannel {
+  id: number
+  kind: ChannelKind
+  label: string
+  /** Telegram: waiting for the chat to send the code. */
+  pending: boolean
+  connect_url: string | null
+  code: string | null
+  daily_report: boolean
+  alerts: boolean
+  report_hour: number
+  last_report_on: string | null
+  last_error: string | null
 }
 
 export type InsightSeverity = 'positive' | 'negative' | 'warning' | 'neutral'

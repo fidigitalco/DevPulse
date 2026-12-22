@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
-import { CalendarDays, Check, ChevronDown } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, Lock } from 'lucide-react'
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Field'
 import { Popover } from '@/components/ui/Popover'
@@ -8,12 +9,13 @@ import { useFilters } from '@/context/FiltersContext'
 import { formatRange, toIsoDate } from '@/lib/format'
 import { useT } from '@/i18n/I18nProvider'
 import type { MessageKey } from '@/i18n/locales/en'
-import { MAX_RANGE_DAYS, PRESETS, resolveRange } from '@/lib/period'
+import { isLockedPreset, MAX_RANGE_DAYS, oldestDay, PRESETS, resolveRange } from '@/lib/period'
 
 export function DateRangePicker() {
-  const { preset, start, end, setPreset, setCustomRange } = useFilters()
+  const { preset, start, end, setPreset, setCustomRange, historyDays } = useFilters()
   const [range0, range1] = resolveRange(preset, start, end)
   const { t } = useT()
+  const navigate = useNavigate()
 
   return (
     <Popover
@@ -37,12 +39,15 @@ export function DateRangePicker() {
       {(close) => (
         <div role="dialog" aria-label={t('filter.selectRange')} className="p-1.5">
           <ul className="space-y-px">
-            {PRESETS.map((p) => (
+            {PRESETS.map((p) => {
+              const locked = isLockedPreset(p.value, '', historyDays)
+              return (
               <li key={p.value}>
                 <button
                   type="button"
                   onClick={() => {
-                    setPreset(p.value)
+                    if (locked) navigate('/billing')
+                    else setPreset(p.value)
                     close()
                   }}
                   className={clsx(
@@ -52,14 +57,21 @@ export function DateRangePicker() {
                 >
                   {t(`preset.${p.value}` as MessageKey)}
                   {preset === p.value && <Check className="h-3.5 w-3.5 text-accent" aria-hidden />}
+                  {locked && (
+                    <span className="inline-flex items-center gap-1 text-2xs text-subtle">
+                      <Lock className="h-3 w-3" aria-hidden /> Pro
+                    </span>
+                  )}
                 </button>
               </li>
-            ))}
+              )
+            })}
           </ul>
           <CustomRange
             initialStart={range0}
             initialEnd={range1}
             active={preset === 'custom'}
+            min={historyDays === null ? undefined : oldestDay(historyDays)}
             onApply={(s, e) => {
               setCustomRange(s, e)
               close()
@@ -75,11 +87,14 @@ function CustomRange({
   initialStart,
   initialEnd,
   active,
+  min,
   onApply,
 }: {
   initialStart: string
   initialEnd: string
   active: boolean
+  /** First day the plan shows. */
+  min?: string
   onApply: (s: string, e: string) => void
 }) {
   const [s, setS] = useState(initialStart)
@@ -90,6 +105,7 @@ function CustomRange({
   if (!s || !e) error = t('range.errBoth')
   else if (s > today || e > today) error = t('range.errFuture')
   else if (s > e) error = t('range.errOrder')
+  else if (min && s < min) error = t('range.errPlan')
   else if ((new Date(e).getTime() - new Date(s).getTime()) / 86_400_000 + 1 > MAX_RANGE_DAYS)
     error = t('range.errMax', { days: MAX_RANGE_DAYS })
 
@@ -101,11 +117,11 @@ function CustomRange({
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1 text-2xs text-subtle">
           {t('range.start')}
-          <Input type="date" value={s} max={today} onChange={(ev) => setS(ev.target.value)} className="h-7 px-2 text-xs" />
+          <Input type="date" value={s} min={min} max={today} onChange={(ev) => setS(ev.target.value)} className="h-7 px-2 text-xs" />
         </label>
         <label className="space-y-1 text-2xs text-subtle">
           {t('range.end')}
-          <Input type="date" value={e} max={today} onChange={(ev) => setE(ev.target.value)} className="h-7 px-2 text-xs" />
+          <Input type="date" value={e} min={min} max={today} onChange={(ev) => setE(ev.target.value)} className="h-7 px-2 text-xs" />
         </label>
       </div>
       {error && s && e && <p className="mt-1.5 text-2xs text-neg">{error}</p>}

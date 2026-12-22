@@ -105,6 +105,14 @@ export default function AuthPage({ mode }: { mode: Mode }) {
               />
             </Field>
 
+            {!isRegister && (
+              <p className="-mt-2 text-end text-xs">
+                <Link className="text-accent hover:underline" to="/forgot-password">
+                  {t('auth.forgot')}
+                </Link>
+              </p>
+            )}
+
             {(error || startupError) && (
               <p role="alert" className="rounded-md border border-neg/30 bg-neg/10 px-3 py-2 text-xs text-neg">
                 {error ??

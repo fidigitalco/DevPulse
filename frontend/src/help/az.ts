@@ -168,7 +168,7 @@ const az: HelpContent = {
       ],
       data: [
         {
-          source: 'App Store Connect, Google Play, AdMob, Stripe',
+          source: 'Mağazalar, veb ödənişlər və reklam şəbəkələri',
           needs: 'Yalnız oxuma API açarları (bax: Açarlar və API-lər)',
           whereGet: 'Hər provayderin öz konsolu',
           whereAdd: INTEGRATIONS,
@@ -242,6 +242,27 @@ const az: HelpContent = {
           needs: 'OAuth client ID + client secret, refresh token, Publisher ID (pub-…)',
           whereGet: 'Google Cloud Console (AdMob API + OAuth client), OAuth Playground (refresh token), AdMob → Settings',
           whereAdd: INTEGRATIONS,
+        },
+      ],
+    },
+    {
+      path: '/ad-spend',
+      title: 'Reklam xərci',
+      pro: true,
+      what: 'Reklamın neçəyə başa gəldiyi və ondan sonra gəlirinizdən nə qaldığı. Reklam xərcindən sonra = xalis gəlir − reklam xərci; bu, xalis mənfəət deyil.',
+      contains: ['Reklam xərci, ondan sonra qalan məbləğ, ümumi ROAS, quraşdırma dəyəri', 'Kanal, tətbiq və kampaniya üzrə xərc', 'İnteqrasiyası olmayan kanallar üçün əl ilə daxiletmə və CSV yükləmə'],
+      data: [
+        {
+          source: 'Apple Ads, Google Ads, Meta Ads',
+          needs: 'Yalnız oxuma API girişi',
+          whereGet: 'Bax: Açarlar və API-lər',
+          whereAdd: INTEGRATIONS,
+        },
+        {
+          source: 'Digər kanallar',
+          needs: 'Məbləğ və ya tarix və xərc sütunları olan CSV',
+          whereGet: 'Reklam panelinin ixrac faylı',
+          whereAdd: 'Reklam xərci → Xərc əlavə et / CSV yüklə',
         },
       ],
     },
@@ -332,6 +353,27 @@ const az: HelpContent = {
       ],
     },
     {
+      path: '/reviews',
+      title: 'Mağaza rəyləri',
+      pro: true,
+      what: 'İnsanların mağazalarda tətbiqləriniz haqqında yazdıqları və cavablarınız.',
+      contains: ['Orta reytinq və reytinqlərin bölgüsü', 'Reytinq, mağaza və cavabsızlar üzrə filtr', 'DevPulse-dan cavab yazmaq (iş sahəsinin sahibi)'],
+      data: [
+        {
+          source: 'App Store Connect',
+          needs: 'Eyni API açarı, App Manager və ya Customer Support rolu ilə',
+          whereGet: 'App Store Connect → Users and Access → Integrations',
+          whereAdd: INTEGRATIONS,
+        },
+        {
+          source: 'Google Play Console',
+          needs: 'Aktiv Google Play Android Developer API + “Reply to reviews” icazəsi',
+          whereGet: 'Google Cloud Console, Play Console → Users and permissions',
+          whereAdd: INTEGRATIONS,
+        },
+      ],
+    },
+    {
       path: '/feedback',
       title: 'Rəylər',
       pro: true,
@@ -397,7 +439,7 @@ const az: HelpContent = {
       contains: ['Hər provayder üçün status və son sinxronizasiya ilə kart', 'Yalnız oxuma açarları ilə qoşulma', 'Provayderdəki tətbiqi DevPulse tətbiqinə bağlamaq', 'Alınan, idxal olunan və ötürülən dublikat qeydlərin sayı'],
       data: [
         {
-          source: 'App Store Connect, Google Play, AdMob, RevenueCat, Stripe',
+          source: '12 provayderin hamısı',
           needs: 'Aşağıdakı "Açarlar və API-lər" bölməsinə baxın',
           whereGet: 'Hər provayderin öz konsolu',
           whereAdd: 'Bu səhifə (yalnız iş sahəsinin sahibi)',
@@ -488,6 +530,86 @@ const az: HelpContent = {
       note: 'Tam secret key (sk_…) qəsdən qəbul olunmur: DevPulse-a yalnız oxumaq lazımdır.',
       docsUrl: 'https://docs.stripe.com/keys#create-restricted-api-secret-key',
     },
+    {
+      id: 'paddle',
+      name: 'Paddle',
+      feeds: 'İdarə paneli, Gəlir, Abunələr (veb satışlar)',
+      needs: ['API açarı'],
+      steps: [
+        'Paddle → Developer tools → Authentication → New API key: transactions, adjustments, subscriptions və products üçün oxuma icazəsi ilə.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Paddle → Qoş',
+    },
+    {
+      id: 'lemon_squeezy',
+      name: 'Lemon Squeezy',
+      feeds: 'İdarə paneli, Gəlir, Abunələr (veb satışlar)',
+      needs: ['API açarı', 'Mağaza ID (istəyə görə)'],
+      steps: [
+        'Lemon Squeezy → Settings → API, canlı (live) rejimdə yaradılmış.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Lemon Squeezy → Qoş',
+      note: 'Lemon Squeezy öz haqqını bildirmir, ona görə açıq tariflə hesablanır: hər satışdan 5% + 50¢.',
+    },
+    {
+      id: 'apple_ads',
+      name: 'Apple Ads',
+      feeds: 'İdarə paneli, Reklam xərci',
+      needs: ['Client ID', 'Team ID', 'Key ID', 'Reklam hesabı ID (org ID)', 'Gizli açar (.pem)'],
+      steps: [
+        'ads.apple.com → Account settings → User management: “API Account Read Only” rolu ilə istifadəçi dəvət edin, sonra onunla daxil olun.',
+        'Kompüterinizdə gizli açar yaradın: openssl ecparam -genkey -name prime256v1 -noout -out private-key.pem',
+        'Açıq açarı yaradın: openssl ec -in private-key.pem -pubout -out public-key.pem. Onu Account settings → API bölməsinə yapışdırıb yadda saxlayın.',
+        'Orada göstərilən client ID, team ID və key ID-ni kopyalayın, private-key.pem faylını isə aşağıya yapışdırın.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Apple Ads → Qoş',
+    },
+    {
+      id: 'google_ads',
+      name: 'Google Ads',
+      feeds: 'İdarə paneli, Reklam xərci',
+      needs: ['Google ilə giriş və ya OAuth client və refresh token', 'Developer token', 'Müştəri ID (istəyə görə)'],
+      steps: [
+        'Google Ads menecer hesabı → Admin → API Center: developer token-i kopyalayın. Real hesabları oxumaq üçün Google onu “Basic access” səviyyəsində təsdiqləməlidir.',
+        'console.cloud.google.com: “Google Ads API”-ni aktivləşdirin və https://developers.google.com/oauthplayground yönləndirmə ünvanı ilə OAuth client ID (Web application) yaradın.',
+        'developers.google.com/oauthplayground → dişli işarəsi → öz məlumatlarınız → scope https://www.googleapis.com/auth/adwords → Authorize → refresh token-i kopyalayın.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Google Ads → Qoş',
+      note: 'Serverin öz Google client-i və developer token-i varsa, “Google ilə daxil ol” kifayətdir.',
+    },
+    {
+      id: 'meta_ads',
+      name: 'Meta Ads (Facebook, Instagram)',
+      feeds: 'İdarə paneli, Reklam xərci',
+      needs: ['Reklam hesabı ID', 'ads_read icazəli sistem istifadəçisi tokeni'],
+      steps: [
+        'developers.facebook.com → Business tipli tətbiq yaradın və “Marketing API” əlavə edin.',
+        'business.facebook.com → Settings → System users: istifadəçi əlavə edin və reklam hesabınızı ona təyin edin.',
+        'Generate token → tətbiqi seçin → ads_read icazəsi → müddət: Never → kopyalayın.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Meta Ads → Qoş',
+    },
+    {
+      id: 'applovin_max',
+      name: 'AppLovin MAX',
+      feeds: 'İdarə paneli, Reklam',
+      needs: ['Report Key'],
+      steps: [
+        'AppLovin paneli → Account → General → Keys → Report Key.',
+      ],
+      whereAdd: 'İnteqrasiyalar → AppLovin MAX → Qoş',
+      note: 'AppLovin MAX və LevelPlay vasitəçilik etdiyi bütün şəbəkələri bildirir. AdMob qoşulu olanda onun payı buradan çıxılır, çünki eyni pulu AdMob özü bildirir.',
+    },
+    {
+      id: 'levelplay',
+      name: 'Unity LevelPlay',
+      feeds: 'İdarə paneli, Reklam',
+      needs: ['Secret key', 'Refresh token'],
+      steps: [
+        'LevelPlay → My account → API credentials.',
+      ],
+      whereAdd: 'İnteqrasiyalar → Unity LevelPlay → Qoş',
+    },
   ],
 
   sdk: {
@@ -508,6 +630,11 @@ const az: HelpContent = {
     { name: 'SEED_DEMO_DATA', purpose: 'Yeni iş sahələrini işarələnmiş demo məlumatlarla doldurur.', example: 'true' },
     { name: 'SYNC_INTERVAL_HOURS', purpose: 'Qoşulmuş inteqrasiyaların nə qədər tez-tez sinxronlaşdığı.', example: '24' },
     { name: 'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM', purpose: 'E-poçt xəbərdarlıqları və həftəlik xülasə (istəyə görə).' },
+    { name: 'PUBLIC_URL', purpose: 'Serverin açıq ünvanı. SMTP ilə birlikdə şifrə bərpası və e-poçt təsdiqi keçidlərini işə salır.', example: 'https://devpulse.example.com' },
+    { name: 'GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET', purpose: 'AdMob və Google Ads üçün “Google ilə daxil ol” (istəyə görə).' },
+    { name: 'GOOGLE_ADS_DEVELOPER_TOKEN', purpose: 'Bütün iş sahələri üçün ortaq Google Ads developer token-i. İstifadəçilərə öz tokeni lazım olmur (istəyə görə).' },
+    { name: 'TELEGRAM_BOT_TOKEN', purpose: 'Hamı üçün bir Telegram botu, @BotFather-dən. Olmasa, hər istifadəçi öz botunu əlavə edir (istəyə görə).' },
+    { name: 'FREE_APP_LIMIT, FREE_HISTORY_DAYS', purpose: 'Pulsuz planın limitləri.', example: '2, 30' },
     { name: 'INSIGHTS_PROVIDER, ANTHROPIC_API_KEY', purpose: 'Daxili qaydaların əvəzinə süni intellekt təhlilləri (istəyə görə, ödənişli API).', example: 'anthropic' },
     { name: 'BILLING_STRIPE_SECRET_KEY, BILLING_STRIPE_PRICE_ID, BILLING_STRIPE_WEBHOOK_SECRET, PUBLIC_URL', purpose: 'Pro planı Stripe Billing ilə satmaq (istəyə görə).' },
     { name: 'DEFAULT_PLAN', purpose: 'pro dəyəri bütün iş sahələri üçün bütün modulları açır (özünüz üçün host edəndə).', example: 'pro' },
@@ -522,7 +649,7 @@ const az: HelpContent = {
     },
     {
       q: 'Hansı səhifəyə hansı açar lazımdır?',
-      a: 'İdarə paneli, Gəlir və Abunələr: App Store Connect, Google Play, Stripe və ya RevenueCat. Reklam: AdMob. İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr, Loqlar: tətbiqinizdəki DevPulse SDK. Bildirişlər: SDK + Firebase service account. Təhlillər əlinizdə olan məlumatla işləyir. Hər səhifədəki "?" düyməsi onun dəqiq mənbələrini göstərir.',
+      a: 'İdarə paneli, Gəlir və Abunələr: App Store Connect, Google Play, RevenueCat, Stripe, Paddle və ya Lemon Squeezy. Reklam: AdMob, AppLovin MAX və ya LevelPlay. Reklam xərci: Apple Ads, Google Ads və ya Meta Ads. Mağaza rəyləri: App Store Connect və Google Play. İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr, Loqlar: tətbiqinizdəki DevPulse SDK. Bildirişlər: SDK + Firebase service account. Təhlillər əlinizdə olan məlumatla işləyir. Hər səhifədəki "?" düyməsi onun dəqiq mənbələrini göstərir.',
     },
     {
       q: 'Açarları haraya yazmalıyam?',
@@ -530,7 +657,7 @@ const az: HelpContent = {
     },
     {
       q: 'Açarlarımı DevPulse-a vermək təhlükəsizdirmi?',
-      a: 'Yalnız oxuma açarlarından istifadə edin (Finance/Sales rolu, Stripe restricted key, yalnız oxuma RevenueCat açarı). Açarlar provayderdə yoxlanılır, öz serverinizdə DEVPULSE_SECRET_KEY ilə şifrələnir və heç vaxt brauzerə qaytarılmır. DevPulse məlumatlarınızı üçüncü tərəflərə göndərmir.',
+      a: 'Yalnız oxuma açarlarından istifadə edin (Finance/Sales rolu, Stripe restricted key, yalnız oxuma RevenueCat açarı). Açarlar provayderdə yoxlanılır, serverdə DEVPULSE_SECRET_KEY ilə şifrələnir və heç vaxt brauzerə qaytarılmır. Rəqəmlər yalnız özünüzün qoşduğu yerlərə göndərilir: Telegram, Slack və ya Discord hesabatları, e-poçt və süni intellekt təhlilləri.',
     },
     {
       q: 'Google Play 403 / icazə yoxdur xətası verir.',
@@ -561,6 +688,18 @@ const az: HelpContent = {
       q: 'Pro səhifələri necə açım?',
       a: 'Stripe Billing qurulubsa, Ayarlardan planı yüksəldin. DevPulse-u özünüz üçün host edirsinizsə, serverdə DEFAULT_PLAN=pro təyin edin və ya backend/ qovluğunda bir iş sahəsinin planını dəyişin:',
       code: 'python -m app.cli plan                      # iş sahələri və id-ləri\npython -m app.cli plan pro --workspace 1',
+    },
+    {
+      q: '“Reklam xərcindən sonra” xalis mənfəətimdir?',
+      a: 'Xeyr. Bu, xalis gəlirdən reklam xərci çıxılmış məbləğdir. Vergilər, maaşlar, serverlər və digər xərclər daxil deyil. Ümumi ROAS təkcə reklamdan gələn gəliri yox, dövrün bütün gəlirini reklam xərci ilə müqayisə edir.',
+    },
+    {
+      q: 'Pulsuz plana nə daxildir?',
+      a: 'Bütün inteqrasiyalar və iki tətbiqin son 30 gün üçün idarə paneli. Digər tətbiqlərinizin və köhnə günlərin məlumatları da toplanır, planı yüksəltdikdə hazır olur.',
+    },
+    {
+      q: 'Gündəlik hesabatı Telegram, Slack və ya Discord-da necə alım?',
+      a: 'Ayarlar → Bildirişlər → Telegram, Slack və Discord → Kanal əlavə et. Telegram üçün bot açılır: Start düyməsini basın. Slack və Discord üçün webhook ünvanını yapışdırın. Sonra saatı seçin və nümunə üçün “İndi göndər” düyməsini basın.',
     },
     {
       q: 'E-poçt xəbərdarlıqlarını necə alım?',

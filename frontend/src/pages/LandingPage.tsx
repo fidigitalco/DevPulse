@@ -9,6 +9,9 @@ import {
   Megaphone,
   Repeat,
   ShieldCheck,
+  Send,
+  Star,
+  Target,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -25,9 +28,16 @@ const SOURCES = [
   { name: 'AdMob', text: 'AM', color: '#f59e0b' },
   { name: 'RevenueCat', text: 'RC', color: '#ef4444' },
   { name: 'Stripe', text: 'ST', color: '#8b5cf6' },
+  { name: 'Paddle', text: 'PD', color: '#0ea5e9' },
+  { name: 'Lemon Squeezy', text: 'LS', color: '#eab308' },
+  { name: 'Apple Ads', text: 'AA', color: '#3b82f6' },
+  { name: 'Google Ads', text: 'GA', color: '#10b981' },
+  { name: 'Meta Ads', text: 'ME', color: '#6366f1' },
+  { name: 'AppLovin MAX', text: 'MX', color: '#ec4899' },
+  { name: 'Unity LevelPlay', text: 'LP', color: '#14b8a6' },
 ]
 
-const FEATURE_ICONS: LucideIcon[] = [BadgeDollarSign, Repeat, Megaphone, Lightbulb, Users, Bug]
+const FEATURE_ICONS: LucideIcon[] = [BadgeDollarSign, Repeat, Target, Megaphone, Star, Send, Lightbulb, Users, Bug]
 
 const primaryCta =
   'inline-flex h-10 items-center justify-center gap-2 rounded-md bg-accent px-5 text-sm font-medium text-accent-fg transition-colors hover:bg-accent/90'

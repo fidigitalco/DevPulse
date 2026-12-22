@@ -17,6 +17,9 @@ const DashboardPage = lazyPage(() => import('@/pages/DashboardPage'))
 const RevenuePage = lazyPage(() => import('@/pages/RevenuePage'))
 const SubscriptionsPage = lazyPage(() => import('@/pages/SubscriptionsPage'))
 const AdvertisingPage = lazyPage(() => import('@/pages/AdvertisingPage'))
+const AdSpendPage = lazyPage(() => import('@/pages/AdSpendPage'))
+const ReviewsPage = lazyPage(() => import('@/pages/ReviewsPage'))
+const PasswordPage = lazyPage(() => import('@/pages/PasswordPage'))
 const InsightsPage = lazyPage(() => import('@/pages/InsightsPage'))
 const ApplicationsPage = lazyPage(() => import('@/pages/ApplicationsPage'))
 const ApplicationDetailPage = lazyPage(() => import('@/pages/ApplicationDetailPage'))
@@ -141,6 +144,15 @@ const router = createBrowserRouter([
           </PublicOnly>
         ),
       },
+      // Links from e-mails: they work signed in and signed out.
+      ...(['forgot-password', 'reset-password', 'verify-email'] as const).map((mode) => ({
+        path: mode,
+        element: (
+          <Suspense fallback={<FullPageLoading />}>
+            <PasswordPage mode={mode} />
+          </Suspense>
+        ),
+      })),
       {
         element: <RequireAuth />,
         children: [
@@ -154,6 +166,8 @@ const router = createBrowserRouter([
                   { path: 'revenue', element: page(<ProPage feature="revenue"><RevenuePage /></ProPage>) },
                   { path: 'subscriptions', element: page(<ProPage feature="subscriptions"><SubscriptionsPage /></ProPage>) },
                   { path: 'advertising', element: page(<ProPage feature="advertising"><AdvertisingPage /></ProPage>) },
+                  { path: 'ad-spend', element: page(<ProPage feature="ad_spend"><AdSpendPage /></ProPage>) },
+                  { path: 'reviews', element: page(<ProPage feature="reviews"><ReviewsPage /></ProPage>) },
                   { path: 'insights', element: page(<ProPage feature="insights"><InsightsPage /></ProPage>) },
                   { path: 'users', element: page(<UsersPage />) },
                   { path: 'app-reports', element: page(<AppReportsPage />) },

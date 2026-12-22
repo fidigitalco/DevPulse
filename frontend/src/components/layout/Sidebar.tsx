@@ -3,6 +3,8 @@ import {
   BadgeDollarSign,
   BellRing,
   Bug,
+  Star,
+  Target,
   CircleHelp,
   CreditCard,
   Crown,
@@ -53,6 +55,7 @@ const NAV: { title: MessageKey; items: NavItem[] }[] = [
       { to: '/revenue', label: 'nav.revenue', icon: BadgeDollarSign, feature: 'revenue' },
       { to: '/subscriptions', label: 'nav.subscriptions', icon: Repeat, feature: 'subscriptions' },
       { to: '/advertising', label: 'nav.advertising', icon: Megaphone, feature: 'advertising' },
+      { to: '/ad-spend', label: 'nav.adSpend', icon: Target, feature: 'ad_spend' },
       { to: '/insights', label: 'nav.insights', icon: Lightbulb, feature: 'insights' },
     ],
   },
@@ -69,6 +72,7 @@ const NAV: { title: MessageKey; items: NavItem[] }[] = [
   {
     title: 'nav.quality',
     items: [
+      { to: '/reviews', label: 'nav.reviews', icon: Star, feature: 'reviews' },
       { to: '/feedback', label: 'nav.feedback', icon: MessageSquare, feature: 'feedback' },
       { to: '/crashes', label: 'nav.crashes', icon: Bug, feature: 'crashes' },
       { to: '/logs', label: 'nav.logs', icon: ScrollText, feature: 'logs' },

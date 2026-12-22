@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import type { PeriodQuery } from '@/lib/api'
+import { useWorkspace } from '@/context/WorkspaceContext'
 import { toIsoDate } from '@/lib/format'
-import { resolveRange } from '@/lib/period'
+import { isLockedPreset, resolveRange } from '@/lib/period'
 import type { Granularity, Preset } from '@/lib/types'
 
 interface FiltersState {
@@ -19,6 +20,8 @@ interface FiltersContextValue extends FiltersState {
   setCustomRange: (start: string, end: string) => void
   setGranularity: (g: Granularity) => void
   setAppId: (id: number | null) => void
+  /** Days of history the plan shows; null = no limit. */
+  historyDays: number | null
 }
 
 // Filters are stored per user: an application id saved by one account means nothing to another.
@@ -97,22 +100,30 @@ export function FiltersProvider({ userId, children }: { userId: number; children
   const storageKey = `${STORAGE_PREFIX}.${userId}`
   const location = useLocation()
   const navigate = useNavigate()
-  const [state, setState] = useState<FiltersState>(() => ({
+  const { settings } = useWorkspace()
+  const historyDays = settings?.plan.effective_plan === 'free' ? settings.plan.free_history_days : null
+  const [saved, setState] = useState<FiltersState>(() => ({
     ...load(storageKey),
     ...fromUrl(new URLSearchParams(location.search)),
   }))
+  // A range the plan does not include (remembered from Pro, or from a shared link) shows the last 30 days;
+  // the saved choice is kept for when the plan changes.
+  const state = useMemo<FiltersState>(
+    () => (isLockedPreset(saved.preset, saved.start, historyDays) ? { ...saved, preset: '30d', granularity: 'day' } : saved),
+    [saved, historyDays],
+  )
   // The search string this provider last wrote or adopted; any other one with filter
   // parameters (back/forward, an in-app link such as /revenue?range=7d) is adopted.
   const synced = useRef<string | null>(location.search)
 
   useEffect(() => {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(state))
+      localStorage.setItem(storageKey, JSON.stringify(saved))
       localStorage.removeItem(LEGACY_STORAGE_KEY) // pre-authentication, shared by everyone
     } catch {
       /* storage unavailable: the URL still carries the filters */
     }
-  }, [state, storageKey])
+  }, [saved, storageKey])
 
   // Keep the address bar in step with the filters (also after navigating to another page).
   useEffect(() => {
@@ -162,8 +173,9 @@ export function FiltersProvider({ userId, children }: { userId: number; children
       setCustomRange,
       setGranularity,
       setAppId,
+      historyDays,
     }),
-    [state, setPreset, setCustomRange, setGranularity, setAppId],
+    [state, historyDays, setPreset, setCustomRange, setGranularity, setAppId],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

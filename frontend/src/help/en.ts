@@ -193,7 +193,7 @@ const en: HelpContent = {
       ],
       data: [
         {
-          source: 'App Store Connect, Google Play, AdMob, Stripe',
+          source: 'Stores, web payments and ad networks',
           needs: 'Read-only API keys (see Keys & APIs)',
           whereGet: 'Each provider’s console',
           whereAdd: INTEGRATIONS,
@@ -267,6 +267,27 @@ const en: HelpContent = {
           needs: 'OAuth client ID + client secret, refresh token, Publisher ID (pub-…)',
           whereGet: 'Google Cloud Console (AdMob API + OAuth client), OAuth Playground (refresh token), AdMob → Settings',
           whereAdd: INTEGRATIONS,
+        },
+      ],
+    },
+    {
+      path: '/ad-spend',
+      title: 'Ad spend',
+      pro: true,
+      what: 'What your ads cost and what is left of your income after them. After ad spend = net revenue − ad spend; it is not net profit.',
+      contains: ['Ad spend, after ad spend, blended ROAS, cost per install', 'Spend by channel, application and campaign', 'Manual spend and CSV import for channels without an integration'],
+      data: [
+        {
+          source: 'Apple Ads, Google Ads, Meta Ads',
+          needs: 'Read-only API access',
+          whereGet: 'See Keys & APIs',
+          whereAdd: INTEGRATIONS,
+        },
+        {
+          source: 'Other channels',
+          needs: 'The amount, or a CSV with date and spend columns',
+          whereGet: 'Your ad manager’s export',
+          whereAdd: 'Ad spend → Add spend / Import CSV',
         },
       ],
     },
@@ -357,6 +378,27 @@ const en: HelpContent = {
       ],
     },
     {
+      path: '/reviews',
+      title: 'Store reviews',
+      pro: true,
+      what: 'What people write about your apps in the stores, with replies.',
+      contains: ['Average rating and rating distribution', 'Filters by rating, store and unanswered', 'Reply from DevPulse (workspace owner)'],
+      data: [
+        {
+          source: 'App Store Connect',
+          needs: 'The same API key, with the App Manager or Customer Support role',
+          whereGet: 'App Store Connect → Users and Access → Integrations',
+          whereAdd: INTEGRATIONS,
+        },
+        {
+          source: 'Google Play Console',
+          needs: 'Google Play Android Developer API enabled + “Reply to reviews” permission',
+          whereGet: 'Google Cloud Console, Play Console → Users and permissions',
+          whereAdd: INTEGRATIONS,
+        },
+      ],
+    },
+    {
       path: '/feedback',
       title: 'Feedback',
       pro: true,
@@ -422,7 +464,7 @@ const en: HelpContent = {
       contains: ['One card per provider with status and last sync', 'Connect with read-only keys', 'Link each provider app to a DevPulse application', 'Records received, imported and duplicates skipped'],
       data: [
         {
-          source: 'App Store Connect, Google Play, AdMob, RevenueCat, Stripe',
+          source: 'All 12 providers',
           needs: 'See Keys & APIs below',
           whereGet: 'Each provider’s console',
           whereAdd: 'This page (workspace owner only)',
@@ -513,6 +555,86 @@ const en: HelpContent = {
       note: 'A full secret key (sk_…) is refused on purpose: DevPulse only needs to read.',
       docsUrl: 'https://docs.stripe.com/keys#create-restricted-api-secret-key',
     },
+    {
+      id: 'paddle',
+      name: 'Paddle',
+      feeds: 'Dashboard, Revenue, Subscriptions (web sales)',
+      needs: ['API key'],
+      steps: [
+        'Paddle → Developer tools → Authentication → New API key, with read access to transactions, adjustments, subscriptions and products.',
+      ],
+      whereAdd: 'Integrations → Paddle → Connect',
+    },
+    {
+      id: 'lemon_squeezy',
+      name: 'Lemon Squeezy',
+      feeds: 'Dashboard, Revenue, Subscriptions (web sales)',
+      needs: ['API key', 'Store ID (optional)'],
+      steps: [
+        'Lemon Squeezy → Settings → API, created in live mode.',
+      ],
+      whereAdd: 'Integrations → Lemon Squeezy → Connect',
+      note: 'Lemon Squeezy does not report its fee, so it is estimated with the public rate: 5% + 50¢ per sale.',
+    },
+    {
+      id: 'apple_ads',
+      name: 'Apple Ads',
+      feeds: 'Dashboard, Ad spend',
+      needs: ['Client ID', 'Team ID', 'Key ID', 'Ad account ID (org ID)', 'Private key (.pem)'],
+      steps: [
+        'ads.apple.com → Account settings → User management: invite a user with the “API Account Read Only” role, then sign in as that user.',
+        'Create the private key on your computer: openssl ecparam -genkey -name prime256v1 -noout -out private-key.pem',
+        'Create the public key: openssl ec -in private-key.pem -pubout -out public-key.pem. Paste it under Account settings → API and save.',
+        'Copy the client ID, team ID and key ID shown there, and paste private-key.pem below.',
+      ],
+      whereAdd: 'Integrations → Apple Ads → Connect',
+    },
+    {
+      id: 'google_ads',
+      name: 'Google Ads',
+      feeds: 'Dashboard, Ad spend',
+      needs: ['Google sign-in, or OAuth client and refresh token', 'Developer token', 'Customer ID (optional)'],
+      steps: [
+        'Google Ads manager account → Admin → API Center: copy the developer token. Google has to approve it for “Basic access” before it can read real accounts.',
+        'console.cloud.google.com: enable the “Google Ads API” and create an OAuth client ID (Web application) with the redirect URI https://developers.google.com/oauthplayground.',
+        'developers.google.com/oauthplayground → gear icon → your own credentials → scope https://www.googleapis.com/auth/adwords → Authorize → copy the refresh token.',
+      ],
+      whereAdd: 'Integrations → Google Ads → Connect',
+      note: 'When the server has its own Google client and developer token, “Sign in with Google” is all you need.',
+    },
+    {
+      id: 'meta_ads',
+      name: 'Meta Ads (Facebook, Instagram)',
+      feeds: 'Dashboard, Ad spend',
+      needs: ['Ad account ID', 'System user token with ads_read'],
+      steps: [
+        'developers.facebook.com → create an app of type Business and add “Marketing API”.',
+        'business.facebook.com → Settings → System users: add one and assign it your ad account.',
+        'Generate token → choose the app → permission ads_read → expiry Never → copy it.',
+      ],
+      whereAdd: 'Integrations → Meta Ads → Connect',
+    },
+    {
+      id: 'applovin_max',
+      name: 'AppLovin MAX',
+      feeds: 'Dashboard, Advertising',
+      needs: ['Report Key'],
+      steps: [
+        'AppLovin dashboard → Account → General → Keys → Report Key.',
+      ],
+      whereAdd: 'Integrations → AppLovin MAX → Connect',
+      note: 'AppLovin MAX and LevelPlay report every network they mediate. AdMob’s part is left out of them while AdMob is connected, because AdMob reports the same money.',
+    },
+    {
+      id: 'levelplay',
+      name: 'Unity LevelPlay',
+      feeds: 'Dashboard, Advertising',
+      needs: ['Secret key', 'Refresh token'],
+      steps: [
+        'LevelPlay → My account → API credentials.',
+      ],
+      whereAdd: 'Integrations → Unity LevelPlay → Connect',
+    },
   ],
 
   sdk: {
@@ -533,6 +655,11 @@ const en: HelpContent = {
     { name: 'SEED_DEMO_DATA', purpose: 'Fill new workspaces with labelled demo data.', example: 'true' },
     { name: 'SYNC_INTERVAL_HOURS', purpose: 'How often live integrations sync.', example: '24' },
     { name: 'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM', purpose: 'E-mail alerts and weekly digest (optional).' },
+    { name: 'PUBLIC_URL', purpose: 'Public address of this server. Together with SMTP it turns on password reset and email confirmation links.', example: 'https://devpulse.example.com' },
+    { name: 'GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET', purpose: '“Sign in with Google” for AdMob and Google Ads (optional).' },
+    { name: 'GOOGLE_ADS_DEVELOPER_TOKEN', purpose: 'Google Ads developer token shared by all workspaces, so users do not need their own (optional).' },
+    { name: 'TELEGRAM_BOT_TOKEN', purpose: 'One Telegram bot for everyone, from @BotFather. Without it each user adds their own (optional).' },
+    { name: 'FREE_APP_LIMIT, FREE_HISTORY_DAYS', purpose: 'Limits of the free plan.', example: '2, 30' },
     { name: 'INSIGHTS_PROVIDER, ANTHROPIC_API_KEY', purpose: 'AI insights instead of the built-in rules (optional, paid API).', example: 'anthropic' },
     { name: 'BILLING_STRIPE_SECRET_KEY, BILLING_STRIPE_PRICE_ID, BILLING_STRIPE_WEBHOOK_SECRET, PUBLIC_URL', purpose: 'Sell the Pro plan with Stripe Billing (optional).' },
     { name: 'DEFAULT_PLAN', purpose: 'pro unlocks every module for every workspace (self-hosting for yourself).', example: 'pro' },
@@ -547,7 +674,7 @@ const en: HelpContent = {
     },
     {
       q: 'Which page needs which key?',
-      a: 'Dashboard, Revenue and Subscriptions: App Store Connect, Google Play, Stripe or RevenueCat. Advertising: AdMob. Users, Premium, Sources, Feedback, Crashes, Logs: the DevPulse SDK in your app. Notifications: SDK + Firebase service account. Insights work on whatever you have. Each page’s “?” button shows its exact sources.',
+      a: 'Dashboard, Revenue and Subscriptions: App Store Connect, Google Play, RevenueCat, Stripe, Paddle or Lemon Squeezy. Advertising: AdMob, AppLovin MAX or LevelPlay. Ad spend: Apple Ads, Google Ads or Meta Ads. Store reviews: App Store Connect and Google Play. Users, Premium, Sources, Feedback, Crashes, Logs: the DevPulse SDK in your app. Notifications: SDK + Firebase service account. Insights work on whatever you have. Each page’s “?” button shows its exact sources.',
     },
     {
       q: 'Where do I paste the keys?',
@@ -555,7 +682,7 @@ const en: HelpContent = {
     },
     {
       q: 'Is it safe to give DevPulse my keys?',
-      a: 'Use read-only keys (Finance/Sales role, restricted Stripe key, read-only RevenueCat key). Keys are checked with the provider, encrypted with DEVPULSE_SECRET_KEY on your own server and never sent back to the browser. DevPulse does not send your data to third parties.',
+      a: 'Use read-only keys (Finance/Sales role, restricted Stripe key, read-only RevenueCat key). Keys are checked with the provider, encrypted on the server with DEVPULSE_SECRET_KEY and never sent back to the browser. Figures leave DevPulse only through what you turn on: Telegram, Slack or Discord reports, e-mail, and AI insights.',
     },
     {
       q: 'Google Play says 403 / permission denied.',
@@ -586,6 +713,18 @@ const en: HelpContent = {
       q: 'How do I unlock the Pro pages?',
       a: 'Upgrade from Settings when Stripe Billing is configured. If you host DevPulse for yourself, set DEFAULT_PLAN=pro on the server, or set one workspace’s plan from backend/:',
       code: 'python -m app.cli plan                      # list workspaces and their ids\npython -m app.cli plan pro --workspace 1',
+    },
+    {
+      q: 'Is “after ad spend” my net profit?',
+      a: 'No. It is net revenue minus what your ads cost. Taxes, salaries, servers and other costs are not included. Blended ROAS compares all revenue of the period with ad spend, not only revenue that came from ads.',
+    },
+    {
+      q: 'What does the free plan include?',
+      a: 'Every integration and the dashboard of two apps for the last 30 days. Data of your other apps and older days is still collected, so it is there when you upgrade.',
+    },
+    {
+      q: 'How do I get the daily report in Telegram, Slack or Discord?',
+      a: 'Settings → Notifications → Telegram, Slack and Discord → Add channel. Telegram opens a bot: press Start. For Slack and Discord paste an incoming webhook address. Then choose the hour, and press “Send now” to see a sample.',
     },
     {
       q: 'How do I get e-mail alerts?',

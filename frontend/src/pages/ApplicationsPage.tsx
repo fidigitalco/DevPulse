@@ -28,6 +28,10 @@ const PROVIDER_NAMES: Record<string, string> = {
   admob: 'AdMob',
   revenuecat: 'RevenueCat',
   stripe: 'Stripe',
+  paddle: 'Paddle',
+  lemon_squeezy: 'Lemon Squeezy',
+  applovin_max: 'AppLovin MAX',
+  levelplay: 'Unity LevelPlay',
 }
 const providerName = (p: string) => PROVIDER_NAMES[p] ?? p
 

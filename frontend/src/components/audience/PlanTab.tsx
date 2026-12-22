@@ -114,7 +114,7 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
                   ? plan.plan_until
                     ? t('plan.proUntil', { date: day(plan.plan_until) })
                     : t('plan.proActive')
-                  : t('plan.freeDesc')}
+                  : t('plan.freeDesc', { apps: plan.free_app_limit, days: plan.free_history_days })}
             </p>
           )}
           {pro && !plan.has_subscription && !plan.managed_by_server && (
@@ -197,13 +197,18 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Card className={!pro ? 'ring-1 ring-accent/30' : undefined}>
-          <CardHeader title="Free" description={t('plan.f.analytics')} />
+          <CardHeader title="Free" description={t('plan.f.tagline')} />
           <p className="px-4 pt-3 text-3xl font-semibold tabular tracking-tight">{formatMoney(0, currency)}</p>
           <ul className="space-y-1.5 p-4 text-[13px] text-muted">
-            {(['plan.f.integrations', 'plan.f.sdk'] as const).map((k) => (
+            {[
+              t('plan.f.analytics', { apps: plan.free_app_limit }),
+              t('plan.f.history', { days: plan.free_history_days }),
+              t('plan.f.integrations'),
+              t('plan.f.sdk'),
+            ].map((k) => (
               <li key={k} className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
-                {t(k)}
+                <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+                {k}
               </li>
             ))}
           </ul>
@@ -236,6 +241,10 @@ export function PlanTab({ settings }: { settings: SettingsPayload }) {
             <li className="flex items-center gap-2">
               <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
               {t('filter.allApps')}
+            </li>
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-accent" aria-hidden />
+              {t('plan.p.history')}
             </li>
             {PRO_FEATURES.map((f) => (
               <li key={f} className="flex items-center gap-2">

@@ -113,6 +113,31 @@ export default function AdvertisingPage() {
             showGranularity={false}
           />
         </div>
+        {data && (data.breakdowns.networks?.length ?? 0) > 1 && (
+          <Card>
+            <CardHeader title={t('ads.byNetwork')} />
+            <div className="pt-2">
+              <DataTable
+                caption={t('ads.byNetwork')}
+                rows={data.breakdowns.networks}
+                rowKey={(r) => r.key}
+                columns={[
+                  { key: 'name', header: t('ads.byNetwork'), cell: (r) => <span className="font-medium">{r.label}</span> },
+                  { key: 'imp', header: t('col.impressions'), align: 'right', hideBelow: 'sm', cell: (r) => count(Number(r.extra.impressions)) },
+                  {
+                    key: 'clk',
+                    header: t('col.clicks'),
+                    align: 'right',
+                    hideBelow: 'md',
+                    cell: (r) => (r.extra.clicks == null ? '—' : count(Number(r.extra.clicks))),
+                  },
+                  { key: 'ecpm', header: 'eCPM', align: 'right', cell: (r) => (r.extra.ecpm == null ? '—' : precise(Number(r.extra.ecpm))) },
+                  { key: 'val', header: t('series.earnings'), align: 'right', cell: (r) => <span className="font-medium">{money(r.value)}</span> },
+                ]}
+              />
+            </div>
+          </Card>
+        )}
         <Card>
           <CardHeader title={t('ads.perf')} />
           <div className="pt-2">

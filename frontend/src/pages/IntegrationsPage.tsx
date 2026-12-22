@@ -16,6 +16,7 @@ import { ErrorState, Skeleton } from '@/components/ui/States'
 import { useToast } from '@/context/ToastContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
+import type { MessageKey } from '@/i18n/locales/en'
 import { api } from '@/lib/api'
 import { formatDateTime, formatMoney, formatNumber, timeAgo } from '@/lib/format'
 import type { Application, AppLink, Integration } from '@/lib/types'
@@ -27,6 +28,30 @@ const MONOGRAM: Record<string, { text: string; color: string }> = {
   admob: { text: 'AM', color: '#f59e0b' },
   revenuecat: { text: 'RC', color: '#ef4444' },
   stripe: { text: 'ST', color: '#8b5cf6' },
+  paddle: { text: 'PD', color: '#0ea5e9' },
+  lemon_squeezy: { text: 'LS', color: '#eab308' },
+  apple_ads: { text: 'AA', color: '#3b82f6' },
+  google_ads: { text: 'GA', color: '#10b981' },
+  meta_ads: { text: 'ME', color: '#6366f1' },
+  applovin_max: { text: 'MX', color: '#ec4899' },
+  levelplay: { text: 'LP', color: '#14b8a6' },
+}
+
+const GROUPS: { title: MessageKey; providers: string[] }[] = [
+  { title: 'int.group.stores', providers: ['app_store_connect', 'google_play_console', 'revenuecat'] },
+  { title: 'int.group.web', providers: ['stripe', 'paddle', 'lemon_squeezy'] },
+  { title: 'int.group.ads', providers: ['admob', 'applovin_max', 'levelplay'] },
+  { title: 'int.group.spend', providers: ['apple_ads', 'google_ads', 'meta_ads'] },
+]
+
+/** Where to find the keys, step by step. */
+const STEPS: Record<string, MessageKey[]> = {
+  revenuecat: ['int.rcStep1', 'int.rcStep2', 'int.rcStep3'],
+  apple_ads: ['int.appleStep1', 'int.appleStep2', 'int.appleStep3', 'int.appleStep4'],
+  google_ads: ['int.gadsStep1', 'int.gadsStep2', 'int.gadsStep3'],
+  meta_ads: ['int.metaStep1', 'int.metaStep2', 'int.metaStep3'],
+  app_store_connect: ['int.ascReviews'],
+  google_play_console: ['int.gpReviews'],
 }
 
 export default function IntegrationsPage() {
@@ -42,8 +67,9 @@ export default function IntegrationsPage() {
     const ok = search.get('oauth')
     const err = search.get('oauth_error')
     if (!ok && !err) return
-    if (ok) toast(t('int.connected', { name: 'AdMob' }))
-    else toast(t('int.oauthFailed', { name: 'AdMob', error: err ?? '' }), 'error')
+    const name = search.get('provider') === 'google_ads' ? 'Google Ads' : 'AdMob'
+    if (ok) toast(t('int.connected', { name }))
+    else toast(t('int.oauthFailed', { name, error: err ?? '' }), 'error')
     setSearch({}, { replace: true })
     invalidate()
   }, [search, setSearch, toast, t, invalidate])
@@ -67,18 +93,28 @@ export default function IntegrationsPage() {
           <ErrorState error={error} onRetry={reload} />
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {loading || !data
-            ? [0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-56 rounded-lg" />)
-            : data.map((i) => (
-                <IntegrationCard
-                  key={i.provider}
-                  integration={i}
-                  apps={ownApps}
-                  onConnect={() => setConnecting(i)}
-                  onChanged={changed}
-                />
-              ))}
+        <div className="space-y-6">
+          {GROUPS.map((g) => (
+            <section key={g.title} aria-label={t(g.title)}>
+              <h2 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-subtle">{t(g.title)}</h2>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {loading || !data
+                  ? g.providers.map((p) => <Skeleton key={p} className="h-56 rounded-lg" />)
+                  : g.providers
+                      .map((p) => data.find((i) => i.provider === p))
+                      .filter((i): i is Integration => !!i)
+                      .map((i) => (
+                        <IntegrationCard
+                          key={i.provider}
+                          integration={i}
+                          apps={ownApps}
+                          onConnect={() => setConnecting(i)}
+                          onChanged={changed}
+                        />
+                      ))}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 
@@ -232,7 +268,7 @@ function IntegrationCard({
         {live &&
           Object.entries(i.public_credentials).map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <dt className="text-subtle">{tx(`cred.${k}`, k)}</dt>
+              <dt className="text-subtle">{credText(tx, i.provider, k, '', k)}</dt>
               <dd className="mt-0.5 truncate font-mono text-[11px] text-fg" title={v}>
                 {v}
               </dd>
@@ -441,6 +477,11 @@ function LinkedAppsModal({
 
 type Mode = 'live' | 'demo'
 
+/** Text of a credential field: this provider's own wording first, then the shared one. */
+function credText(tx: (key: string, fallback: string) => string, provider: string, key: string, suffix: string, fallback: string) {
+  return tx(`cred.${provider}.${key}${suffix}`, tx(`cred.${key}${suffix}`, fallback))
+}
+
 function ConnectModal({ integration: i, onClose, onDone }: { integration: Integration | null; onClose: () => void; onDone: () => void }) {
   const toast = useToast()
   const { t, tx } = useT()
@@ -448,7 +489,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
   const [values, setValues] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const canDemo = !!i && !i.has_credentials
+  const canDemo = !!i && !i.has_credentials && i.demo_supported
 
   const close = () => {
     setValues({})
@@ -462,7 +503,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
     if (!i) return
     const missing = i.credential_fields.find((f) => !f.optional && !(values[f.key] ?? '').trim())
     if (missing) {
-      setError(t('int.required', { field: tx(`cred.${missing.key}`, missing.label) }))
+      setError(t('int.required', { field: credText(tx, i.provider, missing.key, '', missing.label) }))
       return
     }
     setBusy(true)
@@ -488,7 +529,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
     setBusy(true)
     setError(null)
     try {
-      const { url } = await api.admobOAuthStart()
+      const { url } = await api.oauthStart(i!.provider)
       window.location.assign(url)
     } catch (err) {
       setError((err as Error).message)
@@ -558,7 +599,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
                   <Button variant="primary" loading={busy} onClick={signInWithGoogle} className="w-full justify-center">
                     {t('int.googleSignIn')}
                   </Button>
-                  <p className="text-muted">{t('int.googleSignInHint')}</p>
+                  <p className="text-muted">{t(i.provider === 'google_ads' ? 'int.googleAdsSignInHint' : 'int.googleSignInHint')}</p>
                 </div>
               )}
               {i.provider === 'admob' && (
@@ -572,11 +613,11 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
                   </ol>
                 </details>
               )}
-              {i.provider === 'revenuecat' && (
-                <ol className="list-decimal space-y-1 rounded-md border border-border p-3 ps-7 text-muted">
-                  <li>{t('int.rcStep1')}</li>
-                  <li>{t('int.rcStep2')}</li>
-                  <li>{t('int.rcStep3')}</li>
+              {STEPS[i.provider] && (
+                <ol className={clsx('space-y-1 rounded-md border border-border p-3 text-muted', STEPS[i.provider].length > 1 && 'list-decimal ps-7')}>
+                  {STEPS[i.provider].map((k) => (
+                    <li key={k}>{t(k)}</li>
+                  ))}
                 </ol>
               )}
               <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-fg">
@@ -584,7 +625,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
               </h3>
               {i.credential_fields.map((f, n) => {
                 const id = `cred-${i.provider}-${f.key}`
-                const label = tx(`cred.${f.key}`, f.label) + (f.optional ? ` (${t('int.optional')})` : '')
+                const label = credText(tx, i.provider, f.key, '', f.label) + (f.optional ? ` (${t('int.optional')})` : '')
                 const common = {
                   id,
                   name: f.key,
@@ -596,7 +637,7 @@ function ConnectModal({ integration: i, onClose, onDone }: { integration: Integr
                   onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [f.key]: e.target.value })),
                 }
                 return (
-                  <Field key={f.key} label={label} htmlFor={id} hint={tx(`cred.${f.key}.help`, f.help)}>
+                  <Field key={f.key} label={label} htmlFor={id} hint={credText(tx, i.provider, f.key, '.help', f.help)}>
                     {f.multiline ? (
                       <textarea
                         {...common}

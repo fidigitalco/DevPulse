@@ -19,6 +19,8 @@ import {
 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChannelsCard } from '@/components/ChannelsCard'
+import { ChangePasswordCard, DeleteAccountCard } from '@/components/AccountCards'
 import { PlanTab } from '@/components/audience/PlanTab'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -86,7 +88,12 @@ export default function SettingsPage() {
               {tab === 'profile' && <ProfileTab key={settings.user.id} settings={settings} />}
               {tab === 'workspace' && <WorkspaceTab settings={settings} />}
               {tab === 'preferences' && <PreferencesTab settings={settings} />}
-              {tab === 'notifications' && <NotificationsTab settings={settings} />}
+              {tab === 'notifications' && (
+                <div className="space-y-4">
+                  <NotificationsTab settings={settings} />
+                  <ChannelsCard settings={settings} />
+                </div>
+              )}
               {tab === 'plan' && <PlanTab settings={settings} />}
               {tab === 'account' && <AccountTab />}
             </>
@@ -156,8 +163,38 @@ function ProfileTab({ settings }: { settings: SettingsPayload }) {
             <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
         </div>
+        {settings.features.email_links && <VerifyNote verified={!!settings.user.email_verified_at} />}
       </Section>
     </form>
+  )
+}
+
+function VerifyNote({ verified }: { verified: boolean }) {
+  const { t } = useT()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (verified) return <p className="mt-3 text-xs text-pos">{t('set.verified')}</p>
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-warn/25 bg-warn/5 p-3 text-xs text-muted">
+      <p className="min-w-0 flex-1">{t('set.notVerified')}</p>
+      <Button
+        size="sm"
+        loading={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await api.auth.resendVerification()
+            toast(t('set.verifySent'))
+          } catch (e) {
+            toast(e instanceof ApiError && e.status === 429 ? t('auth.tooManyMails') : (e as Error).message, 'error')
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        {t('set.resendVerify')}
+      </Button>
+    </div>
   )
 }
 
@@ -439,6 +476,7 @@ function AccountTab() {
           </Button>
         </div>
       </Section>
+      <ChangePasswordCard />
       {TELEGRAM_SUPPORT_URL && (
         <Section title={t('set.support')} description={t('set.supportDesc')}>
           <Button icon={<Send className="h-3.5 w-3.5" aria-hidden />} onClick={() => openTelegramSupport()}>
@@ -469,6 +507,7 @@ function AccountTab() {
           </div>
         </div>
       </Section>
+      <DeleteAccountCard />
       <ConfirmDialog
         open={confirm === 'reset'}
         onClose={() => setConfirm(null)}

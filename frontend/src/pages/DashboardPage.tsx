@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { BarList } from '@/components/charts/BarList'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { KpiGrid } from '@/components/charts/KpiCard'
-import { SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
+import { activeSources, SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
 import type { SeriesDef } from '@/components/charts/TrendChart'
 import { Waterfall } from '@/components/charts/Waterfall'
 import { InsightCard } from '@/components/InsightCard'
@@ -39,7 +39,7 @@ export default function DashboardPage() {
     { key: 'gross', label: t('series.gross'), slot: 0 },
     { key: 'net', label: t('series.net'), slot: 1 },
   ]
-  const SOURCE_SERIES: SeriesDef[] = SOURCE_ORDER.map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
+  const SOURCE_SERIES: SeriesDef[] = activeSources(data?.breakdowns.sources).map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
 
   const header = (
     <>
@@ -91,7 +91,7 @@ export default function DashboardPage() {
             format={money}
             formatAxis={moneyAxis}
             loading={loading}
-            height={280}
+            height={(data?.breakdowns.waterfall.length ?? 0) > 4 ? 390 : 280}
             actions={
               <Segmented
                 label={t('dash.mode')}

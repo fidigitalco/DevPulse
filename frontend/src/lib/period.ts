@@ -45,3 +45,17 @@ export function resolveRange(preset: Preset, start: string, end: string, today =
   }
 }
 
+
+/** Whether a plan that shows only the last ``historyDays`` days leaves this range out. The server clamps
+ * "this month" and "last 1 month", which can start a day or two earlier, and refuses the others. */
+export function isLockedPreset(preset: Preset, start: string, historyDays: number | null): boolean {
+  if (historyDays === null) return false
+  if (preset === 'custom') return start < oldestDay(historyDays)
+  return !['today', '7d', '30d', 'this_month', '1m'].includes(preset)
+}
+
+export function oldestDay(historyDays: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() - historyDays + 1)
+  return toIsoDate(d)
+}

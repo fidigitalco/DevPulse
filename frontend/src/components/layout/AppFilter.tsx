@@ -9,8 +9,9 @@ export function AppFilter() {
   const { appId, setAppId } = useFilters()
   const { t } = useT()
 
-  // On the free plan one application is open; it is what the server shows without a filter.
-  const free = apps?.some((a) => a.locked) ? apps.find((a) => !a.locked) : undefined
+  // On the free plan a few applications are open. When it is a single one, name it instead of "all".
+  const open = apps?.filter((a) => !a.locked)
+  const free = apps?.some((a) => a.locked) && open?.length === 1 ? open[0] : undefined
 
   // Drop a persisted filter that points at a deleted or locked application.
   useEffect(() => {

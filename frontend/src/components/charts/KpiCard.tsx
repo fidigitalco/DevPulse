@@ -8,7 +8,9 @@ import { Sparkline } from './Sparkline'
 import { useChartTheme } from './theme'
 
 /** KPIs where an increase is bad news. */
-const INVERTED = new Set(['refunds', 'commissions', 'cancellations', 'churn_rate'])
+const INVERTED = new Set(['refunds', 'commissions', 'cancellations', 'churn_rate', 'cpi'])
+/** KPIs where neither direction is good or bad by itself. */
+const NEUTRAL = new Set(['ad_spend'])
 
 export function KpiCard({ kpi, currency, period }: { kpi: Kpi; currency: string; period?: PeriodInfo }) {
   const theme = useChartTheme()
@@ -33,14 +35,14 @@ export function KpiCard({ kpi, currency, period }: { kpi: Kpi; currency: string;
         <span
           className={clsx(
             'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-2xs font-medium tabular',
-            flat ? 'text-subtle' : good ? 'bg-pos/10 text-pos' : 'bg-neg/10 text-neg',
+            flat || NEUTRAL.has(kpi.key) ? 'text-subtle' : good ? 'bg-pos/10 text-pos' : 'bg-neg/10 text-neg',
           )}
           title={t('kpi.prevTitle', { range: prevLabel, value: prevValue })}
         >
           <Icon className="h-3 w-3" aria-hidden />
           <span>{fromZero ? t('kpi.new') : formatChange(ch, kpi.unit)}</span>
           <span className="sr-only">
-            {t(flat ? 'kpi.noChange' : good ? 'kpi.good' : 'kpi.bad')} {t('kpi.srVs', { value: prevValue })}
+            {flat ? t('kpi.noChange') : NEUTRAL.has(kpi.key) ? '' : t(good ? 'kpi.good' : 'kpi.bad')} {t('kpi.srVs', { value: prevValue })}
           </span>
         </span>
         <span className="truncate text-2xs text-subtle">{t('kpi.vs', { value: prevValue })}</span>
@@ -69,8 +71,11 @@ export function KpiGrid({
   loading?: boolean
   count?: number
 }) {
+  const shown = loading || !kpis ? count : kpis.length
   const cols =
-    count >= 6
+    shown === 8
+      ? 'grid-cols-2 md:grid-cols-4'
+      : count >= 6
       ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'
       : count === 5
         ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5'

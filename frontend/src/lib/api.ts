@@ -1,4 +1,5 @@
 import type {
+  AdCampaign,
   AdminOverview,
   AdminOwner,
   AdminWorkspace,
@@ -22,6 +23,12 @@ import type {
   FeedbackData,
   FeedbackStatus,
   LogsData,
+  ManualSpendInput,
+  MessageChannel,
+  ChannelKind,
+  ReviewsData,
+  SpendImportResult,
+  StoreReview,
   AppLogsData,
   Page,
   PlanInfo,
@@ -165,6 +172,14 @@ export const api = {
     register: (name: string, email: string, password: string) =>
       request<AuthPayload>('/api/auth/register', { method: 'POST', ...json({ name, email, password }) }),
     logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+    forgotPassword: (email: string) => request<{ ok: boolean }>('/api/auth/forgot-password', { method: 'POST', ...json({ email }) }),
+    resetPassword: (token: string, password: string) =>
+      request<void>('/api/auth/reset-password', { method: 'POST', ...json({ token, password }) }),
+    verifyEmail: (token: string) => request<void>('/api/auth/verify-email', { method: 'POST', ...json({ token }) }),
+    resendVerification: () => request<{ ok: boolean }>('/api/auth/resend-verification', { method: 'POST' }),
+    changePassword: (current: string, password: string) =>
+      request<void>('/api/auth/change-password', { method: 'POST', ...json({ current_password: current, password }) }),
+    deleteAccount: (password: string) => request<void>('/api/auth/delete-account', { method: 'POST', ...json({ password }) }),
   },
   settings: () => request<SettingsPayload>('/api/settings'),
   updateMe: (patch: Partial<Omit<User, 'id'>>) => request<User>('/api/me', { method: 'PATCH', ...json(patch) }),
@@ -188,8 +203,8 @@ export const api = {
   // Credentials go to the backend once; responses never contain secrets.
   connect: (provider: string, credentials: Record<string, string>) =>
     request<Integration>(`/api/integrations/${provider}/connect`, { method: 'POST', ...json({ credentials }) }),
-  admobOAuthStart: () =>
-    request<{ url: string }>(`/api/integrations/admob/oauth/start?${params({ origin: window.location.origin })}`),
+  oauthStart: (provider: string) =>
+    request<{ url: string }>(`/api/integrations/${provider}/oauth/start?${params({ origin: window.location.origin })}`),
   relink: (provider: string, linkId: number, applicationId: number) =>
     request<Integration>(`/api/integrations/${provider}/links/${linkId}`, {
       method: 'PATCH',
@@ -200,6 +215,27 @@ export const api = {
   revenue: (q: PeriodQuery) => request<AnalyticsResponse>(`/api/analytics/revenue?${qs(q)}`),
   subscriptions: (q: PeriodQuery) => request<AnalyticsResponse>(`/api/analytics/subscriptions?${qs(q)}`),
   advertising: (q: PeriodQuery) => request<AnalyticsResponse>(`/api/analytics/advertising?${qs(q)}`),
+  adSpend: (q: PeriodQuery) => request<AnalyticsResponse>(`/api/analytics/ad-spend?${qs(q)}`),
+  assignCampaign: (id: number, applicationId: number | null) =>
+    request<AdCampaign>(`/api/ad-spend/campaigns/${id}`, { method: 'PATCH', ...json({ application_id: applicationId }) }),
+  deleteCampaign: (id: number) => request<void>(`/api/ad-spend/campaigns/${id}`, { method: 'DELETE' }),
+  addSpend: (body: ManualSpendInput) => request<AdCampaign>('/api/ad-spend/manual', { method: 'POST', ...json(body) }),
+  importSpend: (body: { csv: string; channel: string; application_id: number | null; currency: string }) =>
+    request<SpendImportResult>('/api/ad-spend/import', { method: 'POST', ...json(body) }),
+  reviews: (q: { appId: number | null; rating?: string; store?: string; unanswered?: boolean; offset?: number }) =>
+    request<ReviewsData>(
+      `/api/reviews?${params({ app_id: q.appId, rating: q.rating, store: q.store, unanswered: q.unanswered || null, offset: q.offset })}`,
+    ),
+  replyToReview: (id: number, text: string) =>
+    request<StoreReview>(`/api/reviews/${id}/reply`, { method: 'POST', ...json({ text }) }),
+  channels: () => request<MessageChannel[]>('/api/channels'),
+  addChannel: (kind: ChannelKind, secret: string) =>
+    request<MessageChannel>('/api/channels', { method: 'POST', ...json({ kind, secret }) }),
+  confirmChannel: (id: number) => request<MessageChannel>(`/api/channels/${id}/confirm`, { method: 'POST' }),
+  testChannel: (id: number) => request<MessageChannel>(`/api/channels/${id}/test`, { method: 'POST' }),
+  updateChannel: (id: number, patch: Partial<Pick<MessageChannel, 'daily_report' | 'alerts' | 'report_hour'>>) =>
+    request<MessageChannel>(`/api/channels/${id}`, { method: 'PATCH', ...json(patch) }),
+  deleteChannel: (id: number) => request<void>(`/api/channels/${id}`, { method: 'DELETE' }),
   applicationAnalytics: (id: number, q: PeriodQuery) =>
     request<AnalyticsResponse>(`/api/analytics/applications/${id}?${qs({ ...q, appId: null })}`),
   insights: (q: PeriodQuery & { lang?: string }) =>

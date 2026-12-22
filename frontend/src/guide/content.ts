@@ -72,7 +72,7 @@ const en: GuideContent = {
     noCode: 'No code',
     code: 'Code',
     rows: [
-      { pages: 'Dashboard, Revenue, Subscriptions, Advertising', from: 'App Store Connect, Google Play, AdMob, RevenueCat, Stripe', you: 'Connect the accounts in Integrations. The Help page shows where to get each key.', code: false },
+      { pages: 'Dashboard, Revenue, Subscriptions, Advertising, Ad spend, Store reviews', from: 'The 12 store, payment and ad integrations', you: 'Connect the accounts in Integrations. The Help page shows where to get each key.', code: false },
       { pages: 'Users, Premium users, Sources', from: 'Your server or your app', you: 'Send each user with identify: who they are, whether they pay, where they came from.', code: true },
       { pages: 'Crashes, Logs, Feedback', from: 'Your app', you: 'Send errors, log lines and the feedback form from the app.', code: true },
       { pages: 'Notifications', from: 'Your app and Firebase', you: 'Send each device’s push token and add your Firebase key to the app in DevPulse.', code: true },
