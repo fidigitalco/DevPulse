@@ -115,6 +115,76 @@ Notes:
   you connect and grows with each daily sync.
 - A 403 means the key lacks one of the permissions above; DevPulse names the missing one.
 
+## Store reviews
+
+Reviews come with the keys above, once those are allowed to read them:
+
+- **App Store Connect:** the key needs the **App Manager**, **Customer Support** or **Admin** role.
+- **Google Play:** enable the **Google Play Android Developer API** in the service account's Google Cloud
+  project and give the account the **Reply to reviews** permission in Play Console. Google returns only
+  reviews of the last week, so DevPulse's list grows from the day you connect.
+
+Without them the sync still succeeds; only the reviews stay empty.
+
+## Paddle and Lemon Squeezy
+
+- **Paddle (Billing):** Developer tools → Authentication → New API key, with *read* access to transactions,
+  adjustments, subscriptions and products.
+- **Lemon Squeezy:** Settings → API → create a key in live mode. The store ID (Settings → Stores) is
+  optional. Lemon Squeezy does not report its fee, so it is estimated at 5% + 50¢ per sale.
+
+## Apple Ads
+
+1. [ads.apple.com](https://ads.apple.com) → **Account settings → User management** → invite a user with the
+   **API Account Read Only** role and sign in as that user.
+2. Create a key pair:
+
+   ```bash
+   openssl ecparam -genkey -name prime256v1 -noout -out private-key.pem
+   openssl ec -in private-key.pem -pubout -out public-key.pem
+   ```
+
+3. **Account settings → API** → paste `public-key.pem` → save. Copy the **client ID**, **team ID** and **key ID**.
+4. In DevPulse paste those, the campaign group's **org ID** and the whole `private-key.pem`.
+
+## Google Ads
+
+**Sign in with Google** appears when the server has `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET`
+and `GOOGLE_ADS_DEVELOPER_TOKEN`. The operator sets this up once:
+
+1. A Google Ads **manager account** → **Admin → API Center** → developer token → apply for **Basic access**
+   (a new token can only read test accounts).
+2. In the Google Cloud project used for AdMob, enable the **Google Ads API**, add the scope
+   `https://www.googleapis.com/auth/adwords` to the consent screen, and the redirect URI
+   `<PUBLIC_URL>/api/integrations/google_ads/oauth/callback` to the OAuth client.
+
+Otherwise each user enters a developer token, an OAuth client and a refresh token made in the
+[OAuth 2.0 Playground](https://developers.google.com/oauthplayground) with the `adwords` scope.
+
+## Meta Ads
+
+1. [developers.facebook.com](https://developers.facebook.com) → create a **Business** app → add **Marketing API**.
+2. Business settings → **System users** → add one and assign it the ad account.
+3. **Generate token** → the app → permission `ads_read` → expiry *Never*.
+4. Paste the token and the ad account ID (the number after `act=` in Ads Manager).
+
+## AppLovin MAX and Unity LevelPlay
+
+- **AppLovin MAX:** Account → General → Keys → **Report Key**.
+- **LevelPlay:** My account → API credentials → **Secret key** and **Refresh token**.
+
+## Other ad channels
+
+**Ad spend → Add spend** for one amount over some days, or **Import CSV** for an export of TikTok, Reddit or
+any other ad manager. Only a date and a spend column are required; `campaign`, `app`, `currency`,
+`impressions`, `clicks` and `installs` are read when present.
+
+## Telegram, Slack and Discord
+
+**Settings → Notifications → Add channel** (workspace owner). Telegram: open the bot and press Start. Slack:
+an *Incoming Webhook* address (`https://hooks.slack.com/…`). Discord: channel settings → Integrations →
+Webhooks. Addresses are stored encrypted. **Send now** sends yesterday's report at once.
+
 ## Tracked links (where users come from)
 
 **Sources → Tracked links → New link** gives a short link (`<your address>/go/abc1234`) to paste
