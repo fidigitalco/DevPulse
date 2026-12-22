@@ -16,7 +16,7 @@ Open `http://<server>:8000`. Data (SQLite) is stored in the `devpulse-data` volu
 On any Linux VPS with Docker (`curl -fsSL https://get.docker.com | sh`) and ports 80 and 443 open:
 
 ```bash
-git clone https://github.com/fidigitalco/DevPulse devpulse
+git clone https://github.com/fidigitalco/Indie-developer-analityc- devpulse
 cd devpulse
 ./deploy/setup.sh
 ```
@@ -57,7 +57,7 @@ stored credentials (unless you set `DEVPULSE_SECRET_KEY`).
 
 ## Coolify / Dokploy
 
-1. Create a new application from the GitHub repository `fidigitalco/DevPulse`
+1. Create a new application from the GitHub repository `fidigitalco/Indie-developer-analityc-`
    and select the branch you want to deploy.
 2. Build pack: **Dockerfile** (path `Dockerfile`, context `/`). Alternatively choose **Docker Compose** and use
    `docker-compose.yml`.
