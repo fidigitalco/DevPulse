@@ -9,9 +9,13 @@ export function AppFilter() {
   const { appId, setAppId } = useFilters()
   const { t } = useT()
 
-  // Drop a persisted filter that points at a deleted application.
+  // On the free plan a few applications are open. When it is a single one, name it instead of "all".
+  const open = apps?.filter((a) => !a.locked)
+  const free = apps?.some((a) => a.locked) && open?.length === 1 ? open[0] : undefined
+
+  // Drop a persisted filter that points at a deleted or locked application.
   useEffect(() => {
-    if (apps && appId !== null && !apps.some((a) => a.id === appId)) setAppId(null)
+    if (apps && appId !== null && !apps.some((a) => a.id === appId && !a.locked)) setAppId(null)
   }, [apps, appId, setAppId])
 
   return (
@@ -19,14 +23,14 @@ export function AppFilter() {
       <LayoutGrid className="pointer-events-none absolute start-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" aria-hidden />
       <select
         aria-label={t('filter.byApp')}
-        value={appId ?? ''}
+        value={free ? '' : (appId ?? '')}
         onChange={(e) => setAppId(e.target.value ? Number(e.target.value) : null)}
         className="h-8 max-w-[11rem] appearance-none truncate rounded-md border border-border-strong bg-surface-2 ps-8 pe-7 text-[13px] font-medium text-fg hover:bg-surface-3 focus:outline-none focus:ring-2 focus:ring-accent/30"
       >
-        <option value="">{t('filter.allApps')}</option>
-        {apps?.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
+        <option value="">{free ? free.name : t('filter.allApps')}</option>
+        {apps?.filter((a) => a.id !== free?.id).map((a) => (
+          <option key={a.id} value={a.id} disabled={a.locked}>
+            {a.locked ? `${a.name} · Pro` : a.name}
           </option>
         ))}
       </select>

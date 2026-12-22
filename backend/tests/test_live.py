@@ -395,6 +395,8 @@ def test_app_store_analytics_reports(monkeypatch):
         if req.url.host == "files.example":
             assert "authorization" not in req.headers
             return httpx.Response(200, content=discovery if "r-std" in path else downloads)
+        if path.endswith("/customerReviews"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
         raise AssertionError(f"unexpected request {req.method} {req.url}")
 
     adapter = AppStoreConnectAdapter()
@@ -407,6 +409,34 @@ def test_app_store_analytics_reports(monkeypatch):
     assert row.application_ref == "asc:save"
     assert (row.impressions, row.page_views, row.redownloads, row.downloads) == (1000, 40, 3, 0)
     assert res.apps["asc:save"].name == "Save"
+
+
+def test_app_store_lists_every_app_even_without_sales_or_admin_key():
+    """A new app with no sales yet still shows up, also when analytics are forbidden (403)."""
+
+    def handler(req):
+        path = req.url.path
+        if path == "/v1/salesReports":
+            return httpx.Response(404)
+        if path == "/v1/apps":
+            return httpx.Response(200, json={"data": [
+                {"id": "1", "attributes": {"name": "Old App", "sku": "old", "bundleId": "com.x.old"}},
+                {"id": "2", "attributes": {"name": "New App", "sku": "new", "bundleId": "com.x.new"}},
+            ]})  # fmt: skip
+        if path.endswith("/analyticsReportRequests"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
+        if path.endswith("/customerReviews"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
+        raise AssertionError(f"unexpected request {req.method} {req.url}")
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "i", "key_id": "K", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, TODAY - timedelta(days=2), TODAY, mock_client(handler))
+    assert res.apps["asc:old"].name == "Old App"
+    assert res.apps["asc:new"].name == "New App"
+    assert res.apps["asc:new"].bundle_id == "com.x.new"
 
 
 def test_app_store_rejects_bad_key():
@@ -524,7 +554,8 @@ def test_google_play_earnings_sales_and_installs():
         if path.endswith("/o"):
             prefix = req.url.params["prefix"]
             names = {f"earnings/earnings_{lm}": [f"earnings/earnings_{lm}_1.zip"], f"sales/salesreport_{cm}": [f"sales/salesreport_{cm}.zip"],
-                     "stats/installs/installs_": [f"stats/installs/installs_com.x.habit_{cm}_overview.csv"]}.get(prefix, [])  # fmt: skip
+                     "stats/installs/installs_": [f"stats/installs/installs_com.x.habit_{cm}_overview.csv",
+                                                  "stats/installs/installs_com.x.brand.new_202001_overview.csv"]}.get(prefix, [])  # fmt: skip
             return httpx.Response(200, json={"items": [{"name": n} for n in names]})
         if "earnings" in path:
             return httpx.Response(200, content=earnings)
@@ -547,6 +578,8 @@ def test_google_play_earnings_sales_and_installs():
     assert res.supersede and res.supersede[0][0] == "gpsales:"
     assert res.apps["gp:com.x.habit"].bundle_id == "com.x.habit"
     assert res.analytics[0].downloads == 12
+    # A package with an installs file but no data in the window is still an application.
+    assert res.apps["gp:com.x.brand.new"].bundle_id == "com.x.brand.new"
 
 
 # ---------------------------------------------------------------------- AdMob
@@ -790,3 +823,102 @@ def test_store_metrics_reach_the_application_view(client):
     # Apps without listing data keep the old payload: no store KPIs.
     other = client.get("/api/applications").json()[0]["id"]
     assert client.get(f"/api/analytics/applications/{other}").json()["store_kpis"] == []
+
+
+def test_live_apps_show_connected_with_revenue(client, http):
+    """QA 17.12 NEW-01: synced apps must not read "not_connected" on the Applications page."""
+    http.handler = staticmethod(stripe_handler)
+    r = client.post("/api/integrations/stripe/connect", json={"credentials": {"restricted_key": RK}})
+    assert r.status_code == 200, r.text
+    stripe = next(i for i in client.get("/api/integrations").json() if i["provider"] == "stripe")
+    linked = {link["application_id"] for link in stripe["app_links"]}
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    for app_id in linked:
+        assert apps[app_id]["connection_status"] == "connected", apps[app_id]
+    assert sum(apps[a]["revenue_30d_minor"] for a in linked) > 0
+    # Links lost (e.g. in a database move): the stored live records still show the app as connected.
+    with SessionLocal() as db:
+        db.execute(delete(AppLink).where(AppLink.application_id.in_(linked)))
+        db.commit()
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    with_revenue = [a for a in linked if apps[a]["revenue_30d_minor"] > 0]
+    assert with_revenue and all(apps[a]["connection_status"] == "connected" for a in with_revenue)
+    assert client.get(f"/api/applications/{with_revenue[0]}").json()["connection_status"] == "connected"
+    client.post("/api/integrations/stripe/disconnect")
+    apps = {a["id"]: a for a in client.get("/api/applications").json()}
+    assert all(apps[a]["connection_status"] == "not_connected" for a in with_revenue)
+
+
+def test_app_store_apple_id_from_sales_matches_subscriptions_and_admob():
+    """QA 17.12 BUG-03: without the apps API, the sales report's Apple ID is the app's store id, and the
+    subscription report (whose app name can differ) joins the same app instead of adding a 2nd link."""
+    day = TODAY - timedelta(days=2)
+    cols = SALES_COLS
+    sales = _tsv(cols, [
+        {"SKU": "savedo-ios-001", "Title": "Save & Do", "Product Type Identifier": "1F", "Units": "5",
+         "Customer Price": "0", "Developer Proceeds": "0", "Customer Currency": "USD",
+         "Currency of Proceeds": "USD", "Apple Identifier": "6799036939"},
+        {"SKU": "savedo.monthly", "Title": "Monthly", "Product Type Identifier": "IAY", "Units": "1",
+         "Customer Price": "2.99", "Developer Proceeds": "2.54", "Customer Currency": "USD",
+         "Currency of Proceeds": "USD", "Parent Identifier": "savedo-ios-001", "Apple Identifier": "111"},
+    ])  # fmt: skip
+    subs = _tsv(["App Name", "App Apple ID", "Standard Subscription Duration", "Customer Price", "Customer Currency",
+                 "Developer Proceeds", "Proceeds Currency", "Active Standard Price Subscriptions"],
+                [{"App Name": "Save & Do: Daily Planner", "App Apple ID": "6799036939",
+                  "Standard Subscription Duration": "1 Month", "Customer Price": "2.99", "Customer Currency": "USD",
+                  "Developer Proceeds": "2.54", "Proceeds Currency": "USD",
+                  "Active Standard Price Subscriptions": "2"}])  # fmt: skip
+
+    def handler(req):
+        if req.url.path != "/v1/salesReports":
+            return httpx.Response(403, json={"errors": [{"detail": "Finance key"}]})
+        p = req.url.params
+        if p["filter[reportDate]"] != day.isoformat():
+            return httpx.Response(404, json={"errors": [{"detail": "no report"}]})
+        return httpx.Response(200, content=sales if p["filter[reportType]"] == "SALES" else subs)
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "issuer", "key_id": "KEY1", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, day - timedelta(days=1), day, mock_client(handler))
+    assert set(res.apps) == {"asc:savedo-ios-001"}
+    assert res.apps["asc:savedo-ios-001"].store_ids == ("6799036939",)
+    assert res.subscriptions[0].application_ref == "asc:savedo-ios-001"
+
+
+def test_app_store_new_subscriptions_and_cancellations_from_events():
+    """New and cancelled App Store subscriptions come from the event report (QA 22.12: always 0 before)."""
+    day = TODAY - timedelta(days=2)
+    subs = _tsv(["App Name", "App Apple ID", "Standard Subscription Duration", "Developer Proceeds",
+                 "Proceeds Currency", "Active Standard Price Subscriptions"],
+                [{"App Name": "Notes Pro", "App Apple ID": "123", "Standard Subscription Duration": "1 Month",
+                  "Developer Proceeds": "2.15", "Proceeds Currency": "USD", "Active Standard Price Subscriptions": "2"}])  # fmt: skip
+    cols = ["Event Date", "Event", "App Name", "App Apple ID", "Introductory Price Type", "Quantity"]
+    events = _tsv(cols, [
+        {"Event": "Subscribe", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+        {"Event": "Start Introductory Price", "App Name": "Notes Pro", "App Apple ID": "123",
+         "Introductory Price Type": "Free Trial", "Quantity": "3"},  # a free trial is not a paid subscription yet
+        {"Event": "Paid Subscription from Introductory Price", "App Name": "Notes Pro", "App Apple ID": "123",
+         "Introductory Price Type": "Free Trial", "Quantity": "1"},
+        {"Event": "Renewal from Billing Retry", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+        {"Event": "Cancel", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+    ])  # fmt: skip
+
+    def handler(req):
+        if req.url.path != "/v1/salesReports":
+            return httpx.Response(403, json={"errors": [{"detail": "Finance key"}]})
+        p = req.url.params
+        if p["filter[reportDate]"] != day.isoformat() or p["filter[reportType]"] == "SALES":
+            return httpx.Response(404, json={"errors": [{"detail": "no report"}]})
+        return httpx.Response(
+            200, content=events if p["filter[reportType]"] == "SUBSCRIPTION_EVENT" else subs
+        )
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "issuer", "key_id": "KEY1", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, day, day, mock_client(handler))
+    (row,) = [s for s in res.subscriptions if s.day == day]
+    assert (row.active, row.new, row.cancellations, row.mrr_minor) == (2, 2, 1, 430)

@@ -12,7 +12,7 @@ from app.services import push as push_service
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
-Target = Literal["all", "premium", "free", "inactive", "user"]
+Target = Literal["all", "premium", "free", "trial", "expiring", "never_pro", "inactive", "user"]
 
 
 class CampaignIn(BaseModel):

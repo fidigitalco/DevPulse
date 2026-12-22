@@ -1,0 +1,36 @@
+# HTTPS with automatic certificates (Caddy + Let's Encrypt) on a plain server.
+#   ./deploy/setup.sh                       (asks for the domain, writes .env, starts everything)
+# or by hand, with DOMAIN and ACME_EMAIL in .env next to this file:
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build
+# Add -f docker-compose.postgres.yml as well to run on PostgreSQL.
+# Not needed on Coolify / Dokploy: their proxy already provides HTTPS (see docs/DEPLOY.md).
+services:
+  devpulse:
+    # Only Caddy talks to the app; port 8000 is no longer published on the server.
+    ports: !reset []
+    expose:
+      - "8000"
+    environment:
+      COOKIE_SECURE: "true"
+      PUBLIC_URL: https://${DOMAIN:?set DOMAIN in .env}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - devpulse
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

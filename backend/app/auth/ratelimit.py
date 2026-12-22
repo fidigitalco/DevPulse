@@ -46,3 +46,5 @@ class LoginRateLimiter:
 
 
 login_limiter = LoginRateLimiter()
+# Requests that send an e-mail (password reset, verification), per address and per client.
+mail_limiter = LoginRateLimiter(max_failures=5, window=60 * 60)

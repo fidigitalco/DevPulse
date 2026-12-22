@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ProGate } from '@/components/audience/ProGate'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { AppCampaignsView } from '@/components/push/AppCampaignsView'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card, CardHeader } from '@/components/ui/Card'
@@ -19,7 +20,7 @@ import { api } from '@/lib/api'
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format'
 import type { PushCampaign, PushTarget } from '@/lib/types'
 
-const TARGETS: PushTarget[] = ['all', 'premium', 'free', 'inactive']
+const TARGETS: PushTarget[] = ['all', 'premium', 'free', 'trial', 'expiring', 'never_pro', 'inactive']
 const STATUS_TONE = { sending: 'info', sent: 'pos', failed: 'neg', demo: 'warn' } as const
 
 export default function PushPage() {
@@ -35,7 +36,7 @@ export default function PushPage() {
 }
 
 function PushContent() {
-  const { appId } = useFilters()
+  const { appId, setAppId } = useFilters()
   const { apps, dataVersion } = useWorkspace()
   const toast = useToast()
   const { t } = useT()
@@ -47,10 +48,20 @@ function PushContent() {
   const [sending, setSending] = useState(false)
   const [version, setVersion] = useState(0)
 
+  // The page's application filter and the form's application are one choice: picking either
+  // updates the other, so the campaign list always shows the app the form sends to.
   useEffect(() => {
-    if (app === '' && liveApps.length) setApp(appId && liveApps.some((a) => a.id === appId) ? appId : liveApps[0].id)
+    if (appId && liveApps.some((a) => a.id === appId)) setApp(appId)
+    else if (app === '' && liveApps.length) setApp(liveApps[0].id)
   }, [liveApps, appId, app])
+  const chooseApp = (id: number) => {
+    setApp(id)
+    setAppId(id)
+  }
 
+  // An app whose admin connector sends its own campaigns uses them (its audiences, translation,
+  // inbox and delivery); other apps send through Firebase from DevPulse.
+  const appMode = useApi(() => (app ? api.appCampaigns(app) : Promise.resolve(undefined)), [app, version])
   const size = useApi(() => (app ? api.pushAudience(app, target) : Promise.resolve(undefined)), [app, target, version])
   const list = useApi(() => api.pushCampaigns(appId), [appId, dataVersion, version])
 
@@ -78,6 +89,29 @@ function PushContent() {
   }
 
   const configured = size.data?.push_configured
+  const picker = (
+    <Field label={t('push.app')} htmlFor="push-app">
+      <Select id="push-app" value={app} onChange={(e) => chooseApp(Number(e.target.value))}>
+        {liveApps.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  )
+  if (app && appMode.data?.supported) {
+    return (
+      <AppCampaignsView
+        appId={app}
+        data={appMode.data}
+        loading={appMode.loading}
+        error={appMode.error}
+        reload={() => setVersion((v) => v + 1)}
+        appPicker={picker}
+      />
+    )
+  }
   return (
     <div className="grid items-start gap-4 xl:grid-cols-5">
       <Card className="xl:col-span-2">
@@ -87,15 +121,7 @@ function PushContent() {
             <p className="text-[13px] text-subtle">{t('push.noLiveApps')}</p>
           ) : (
             <>
-              <Field label={t('push.app')} htmlFor="push-app">
-                <Select id="push-app" value={app} onChange={(e) => setApp(Number(e.target.value))}>
-                  {liveApps.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              {picker}
               <div>
                 <div className="mb-1.5 text-xs font-medium text-muted">{t('push.audience')}</div>
                 <Segmented label={t('push.audience')} value={target} onChange={setTarget} options={TARGETS.map((x) => ({ value: x, label: t(`push.target.${x}`) }))} />

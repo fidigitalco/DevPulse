@@ -1,0 +1,16 @@
+# HTTPS in front of DevPulse. Caddy gets and renews a Let's Encrypt certificate for DOMAIN on its own:
+# the domain's DNS A record must point at this server and ports 80 and 443 must be open.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	reverse_proxy devpulse:8000
+}

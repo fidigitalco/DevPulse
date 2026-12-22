@@ -17,7 +17,7 @@ as integers in the currency's minor unit (cents).
 
 | Metric | Definition |
 |---|---|
-| Gross revenue | Store sales (subscriptions + one-time purchases) + AdMob estimated earnings |
+| Gross revenue | Store and web sales (subscriptions + one-time purchases) + estimated ad earnings (AdMob, AppLovin MAX, LevelPlay) |
 | Refunds | Amount refunded to customers in the period |
 | Platform commissions | Store / payment processor fees, **net of fees returned on refunds** |
 | Net revenue | Gross − refunds − commissions |
@@ -48,9 +48,9 @@ Integrations page.
 | Active subscriptions | Active subscriptions at the end of the period, carried forward per app and store if a day is missing |
 | New subscriptions / cancellations | Totals over the period |
 | Churn rate (30-day) | Cancellations ÷ active subscriptions at the start of the period, scaled to 30 days |
-| MRR | Monthly recurring revenue at the end of the period |
+| MRR | Monthly recurring revenue at the end of the period, net of store commission (App Store proceeds; Google Play after its fee) |
 | ARR | MRR × 12 |
-| ARPU (monthly) | Subscription revenue ÷ average active subscriptions, scaled to 30 days |
+| ARPU (monthly) | Average MRR ÷ average active subscriptions (an annual plan counts a twelfth per month) |
 
 ## Advertising
 
@@ -58,6 +58,27 @@ Integrations page.
 |---|---|
 | eCPM | Earnings ÷ impressions × 1,000 |
 | CTR | Clicks ÷ impressions |
+
+## Ad spend
+
+| Metric | Definition |
+|---|---|
+| Ad spend | What Apple Ads, Google Ads, Meta Ads, manual entries and CSV imports report, converted at each day's rate |
+| After ad spend | Net revenue − ad spend. **Not net profit:** taxes, salaries, servers and other costs are not included |
+| Blended ROAS | Net revenue ÷ ad spend, over all revenue of the period, not only revenue attributed to ads |
+| Cost per install | Ad spend ÷ installs reported by the ad platforms |
+
+Spend is linked to an application through the campaign. DevPulse matches campaigns by store ID where the
+platform reports it; the others stay "Not assigned" until you choose an app. A manual entry or CSV import for
+the same campaign and days replaces the earlier one.
+
+**Mediation.** AppLovin MAX and Unity LevelPlay report every network they mediate, AdMob included. While AdMob
+is connected, its part is left out of the mediation figures, so the same money is counted once.
+
+## Free plan
+
+Limits are applied by the API, not only hidden in the interface: two applications (`FREE_APP_LIMIT`) and the
+last 30 days (`FREE_HISTORY_DAYS`). Longer ranges answer 402. All data is still collected.
 
 ## Other
 

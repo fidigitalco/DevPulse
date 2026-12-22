@@ -6,7 +6,9 @@
  * before identify() — data is then sent without a user.
  *
  *   const devpulse = new DevPulse({ endpoint: 'https://your-devpulse.example.com/api/ingest/v1', key: 'dpk_…' })
- *   devpulse.identify('user-123', { email: 'a@b.c', source: 'instagram', premium: { active: true, source: 'store' } })
+ *   devpulse.identify('user-123', { email: 'a@b.c', premium: { active: true, source: 'store', until: expiresAt } })
+ *   devpulse.identify('user-123', { premium: DevPulse.trial(3) })   // 3-day free trial, ends by itself
+ *   devpulse.setInstallReferrer(referrer)  // Android: Play Install Referrer, before the first identify
  *   devpulse.track('session_start')
  *   devpulse.log('error', 'Upload failed', { context: 'upload', data: { status: 500 } })
  *   devpulse.crash(error)
@@ -38,8 +40,19 @@ export interface IdentifyTraits {
   language?: string
   source?: string
   campaign?: string
-  premium?: { active: boolean; source?: 'store' | 'grant' | 'trial'; until?: string }
+  /**
+   * Premium status. Send `until` (ISO time the access ends) whenever there is one: DevPulse then
+   * stops counting the user as premium at that moment by itself, also when the app is not opened
+   * again. Without `until` the user stays premium until the app sends `active: false`.
+   */
+  premium?: Premium
   properties?: Record<string, unknown>
+}
+
+export interface Premium {
+  active: boolean
+  source?: 'store' | 'grant' | 'trial'
+  until?: string | Date
 }
 
 type Json = Record<string, unknown>
@@ -50,6 +63,29 @@ export class DevPulse {
   private events: Json[] = []
   private logs: Json[] = []
   private timer: ReturnType<typeof setInterval> | undefined
+  private install: { source?: string; campaign?: string } = {}
+  private warnedNoUntil = false
+
+  /** Premium for a free trial of `days` days from now (or from `start`); it ends without another call. */
+  static trial(days: number, start: Date = new Date()): Premium {
+    return { active: true, source: 'trial', until: new Date(start.getTime() + days * 86_400_000).toISOString() }
+  }
+
+  /**
+   * Where an Android install came from: the Play Install Referrer string
+   * (`utm_source=instagram&utm_campaign=spring&utm_content=ab12cd`). DevPulse tracked links put it
+   * there. Call it once on first launch, before identify(); the next identify() sends it as the
+   * user's source and campaign unless you pass your own. More precise than DevPulse's own
+   * click matching, which can miss users who switch networks.
+   */
+  setInstallReferrer(referrer: string | null | undefined): void {
+    if (!referrer) return
+    const params = new URLSearchParams(referrer.replace(/^\?/, ''))
+    const source = params.get('utm_source')?.trim()
+    // Google fills in "google-play" / "(not set)" for installs that did not come through a link.
+    if (!source || source === 'google-play' || source === '(not set)') return
+    this.install = { source, campaign: params.get('utm_campaign')?.trim() || undefined }
+  }
 
   constructor(options: DevPulseOptions) {
     this.opts = {
@@ -98,7 +134,21 @@ export class DevPulse {
   /** Who is using the app. Call on sign-in and whenever traits change (e.g. premium status). */
   identify(userId: string, traits: IdentifyTraits = {}): Promise<void> {
     this.userId = userId
-    return this.send('/identify', { user_id: userId, ...traits })
+    const body: Json = { user_id: userId, ...traits }
+    if (!traits.source && this.install.source) {
+      body.source = this.install.source
+      if (!traits.campaign && this.install.campaign) body.campaign = this.install.campaign
+    }
+    const premium = traits.premium
+    if (premium) {
+      const until = premium.until instanceof Date ? premium.until.toISOString() : premium.until
+      body.premium = { ...premium, until }
+      if (premium.active && !until && premium.source === 'trial' && !this.warnedNoUntil) {
+        this.warnedNoUntil = true
+        console.warn('[DevPulse] Trial premium without `until`: the user stays premium until you send active: false. Use DevPulse.trial(days).')
+      }
+    }
+    return this.send('/identify', body)
   }
 
   /** Forget the user (on sign-out). */

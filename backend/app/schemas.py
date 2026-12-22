@@ -1,12 +1,22 @@
 """Pydantic models for the REST API. Money is always integer minor units + currency code."""
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, field_validator
 
 Platform = Literal["ios", "android", "web", "macos", "windows"]
 ConnectionStatus = Literal["demo", "connected", "not_connected", "error"]
+
+
+def iso_timestamp(d: datetime) -> str:
+    """Timestamps are stored as the server's naive local time; send them with their UTC offset so
+    browsers in other time zones do not read them as their own local time."""
+    return (d if d.tzinfo else d.astimezone()).isoformat()
+
+
+# A datetime that serializes with its offset ("2026-12-16T11:35:35+00:00").
+Timestamp = Annotated[datetime, PlainSerializer(iso_timestamp, return_type=str, when_used="json")]
 
 
 class ORM(BaseModel):
@@ -28,6 +38,9 @@ class UserOut(ORM):
     theme: Literal["dark", "light", "system"]
     notification_prefs: NotificationPrefs
     language: str | None = None
+    # Operator of this installation (SUPERADMIN_EMAILS); filled in by /api/auth/*.
+    is_superadmin: bool = False
+    email_verified_at: Timestamp | None = None
 
 
 class UserUpdate(BaseModel):
@@ -69,6 +82,28 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=PASSWORD_MAX)
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class VerifyEmailIn(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+
+
 class MembershipOut(BaseModel):
     id: int
     name: str
@@ -94,6 +129,10 @@ class FeaturesOut(BaseModel):
     """Server-side capabilities, so the UI can explain what is configured."""
 
     email: bool
+    # Password reset and verification links can be sent (SMTP and PUBLIC_URL are set).
+    email_links: bool = False
+    # The server has a Telegram bot; without it users connect their own.
+    telegram_bot: bool = False
     ai_insights: bool
     scheduler: bool
     sync_interval_hours: int
@@ -102,12 +141,15 @@ class FeaturesOut(BaseModel):
 class PlanOut(BaseModel):
     plan: str
     effective_plan: str
-    plan_until: datetime | None
+    plan_until: Timestamp | None
     features: list[str]
     pro_features: list[str]
     billing_configured: bool
     managed_by_server: bool
     has_subscription: bool
+    # Free plan limits, also sent on Pro so the plan comparison can name them.
+    free_app_limit: int
+    free_history_days: int
 
 
 class SettingsOut(BaseModel):
@@ -163,25 +205,140 @@ class ApplicationOut(BaseModel):
     category: str
     bundle_id: str | None
     is_demo: bool
+    created_by: str | None = None  # provider whose sync created the application
     connection_status: ConnectionStatus
     revenue_30d_minor: int
     active_subscriptions: int
+    users: int = 0  # app users the SDK reported (not deleted)
+    # The app's SDK has sent data. Users, Premium, Sources, Crashes… stay empty until it does.
+    sdk_connected: bool = False
+    # The app's admin connector is set up: DevPulse can show and manage its users, campaigns,
+    # feedback and reports through the app's own backend.
+    admin_connector: bool = False
+    active_users_30d: int = 0
+    # Not one of the applications the free plan includes: its figures are hidden (sent as 0).
+    locked: bool = False
     currency: str
-    created_at: datetime
+    created_at: Timestamp
 
 
 # ------------------------------------------------------------- integrations
+class CampaignOut(ORM):
+    id: int
+    application_id: int | None
+    provider: str
+    channel: str
+    name: str
+    is_demo: bool
+
+
+class CampaignUpdate(BaseModel):
+    application_id: int | None
+
+
+class ManualSpendIn(BaseModel):
+    """An amount spent on one day, or spread evenly over a range of days."""
+
+    channel: str = Field(min_length=1, max_length=60)
+    campaign: str = Field("", max_length=200)
+    application_id: int | None = None
+    start: date
+    end: date
+    amount_minor: int = Field(gt=0, le=10**12)
+    currency: str = Field(min_length=3, max_length=3)
+    impressions: int = Field(0, ge=0, le=10**12)
+    clicks: int = Field(0, ge=0, le=10**12)
+    installs: int = Field(0, ge=0, le=10**9)
+
+    @field_validator("channel", "campaign")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class SpendImportIn(BaseModel):
+    csv: str = Field(min_length=1, max_length=2_000_000)
+    # Used for rows of a file without the matching column.
+    channel: str = Field("", max_length=60)
+    application_id: int | None = None
+    currency: str = Field("USD", min_length=3, max_length=3)
+
+
+class SpendImportOut(BaseModel):
+    rows: int
+    campaigns: int
+    skipped: int
+    errors: list[str] = []
+
+
+class ReviewOut(ORM):
+    id: int
+    application_id: int
+    provider: str
+    rating: int
+    title: str
+    body: str
+    author: str
+    territory: str
+    language: str
+    app_version: str
+    reviewed_at: Timestamp
+    reply: str | None
+    replied_at: Timestamp | None
+    is_demo: bool
+
+
+class ReviewsOut(BaseModel):
+    total: int
+    average: float | None
+    counts: dict[str, int]  # "1".."5" -> reviews
+    unanswered: int
+    items: list[ReviewOut]
+
+
+class ReviewReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=5970)
+
+
+class ChannelOut(BaseModel):
+    id: int
+    kind: Literal["telegram", "slack", "discord"]
+    label: str
+    pending: bool
+    connect_url: str | None = None
+    code: str | None = None
+    daily_report: bool
+    alerts: bool
+    report_hour: int
+    last_report_on: date | None
+    last_error: str | None
+
+
+class ChannelIn(BaseModel):
+    kind: Literal["telegram", "slack", "discord"]
+    # Slack / Discord: the incoming webhook address. Telegram: the token of the user's own bot.
+    secret: str = Field("", max_length=500)
+
+
+class ChannelUpdate(BaseModel):
+    daily_report: bool | None = None
+    alerts: bool | None = None
+    report_hour: int | None = Field(None, ge=0, le=23)
+
+
 class CredentialFieldOut(BaseModel):
     key: str
     label: str
     secret: bool
     help: str
+    multiline: bool = False
+    optional: bool = False
 
 
 class SyncRunOut(ORM):
     id: int
-    started_at: datetime
-    finished_at: datetime | None
+    started_at: Timestamp
+    finished_at: Timestamp | None
     status: str
     records_received: int
     records_inserted: int
@@ -196,6 +353,10 @@ class AppLinkOut(BaseModel):
     external_name: str
     application_id: int
     application_name: str
+    # What this provider reported for the linked application in the last 30 days.
+    revenue_30d_minor: int = 0
+    active_subscriptions: int = 0
+    downloads_30d: int = 0
 
 
 class IntegrationOut(BaseModel):
@@ -206,15 +367,19 @@ class IntegrationOut(BaseModel):
     docs_url: str
     status: ConnectionStatus
     live_supported: bool
+    demo_supported: bool = True
     credential_fields: list[CredentialFieldOut]
-    last_synced_at: datetime | None
+    last_synced_at: Timestamp | None
     last_error: str | None
     last_sync: SyncRunOut | None
     has_credentials: bool = False
     # Non-secret credential values (IDs) so the form can show what is connected. Secrets are never returned.
     public_credentials: dict[str, str] = {}
     app_links: list[AppLinkOut] = []
-    next_sync_at: datetime | None = None
+    next_sync_at: Timestamp | None = None
+    # AdMob, Google Ads: the server has a Google OAuth client, so the user can just "Sign in with Google".
+    oauth_available: bool = False
+    currency: str = "USD"
 
 
 class ConnectBody(BaseModel):
@@ -247,7 +412,8 @@ class Kpi(BaseModel):
 
 class SeriesPoint(BaseModel):
     bucket: date
-    values: dict[str, float]
+    # None = no data: the bucket ends before the first synced day of the scope.
+    values: dict[str, float | None]
 
 
 class BreakdownItem(BaseModel):
@@ -326,7 +492,8 @@ class NotificationOut(ORM):
     title: str
     body: str
     template: str | None = None
-    params: dict[str, str | int | float] | None = None
+    # Template parameters; for template "insight", the insight's InsightText (keys + raw values).
+    params: dict[str, Any] | None = None
     link: str | None
-    created_at: datetime
-    read_at: datetime | None
+    created_at: Timestamp
+    read_at: Timestamp | None

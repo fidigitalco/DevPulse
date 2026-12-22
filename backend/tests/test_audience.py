@@ -46,7 +46,32 @@ def _new_app(c, name="SDK App") -> tuple[int, str]:
     return app_id, sdk["ingest_key"]
 
 
+def test_free_plan_shows_two_applications(client):
+    whole = client.get("/api/analytics/dashboard").json()
+    integrations = client.get("/api/integrations").json()
+    assert not any(a["locked"] for a in client.get("/api/applications").json())
+    _set_plan(client, "free")
+    apps = client.get("/api/applications").json()
+    opened = [a for a in apps if not a["locked"]]
+    locked = [a for a in apps if a["locked"]]
+    assert len(opened) == 2 and len(locked) > 1
+    assert all(a["revenue_30d_minor"] == 0 and a["active_subscriptions"] == 0 for a in locked)
+    assert client.get(f"/api/applications/{locked[0]['id']}").json()["locked"] is True
+    # Without a filter the dashboard adds up the free applications, not the whole workspace.
+    free = client.get("/api/analytics/dashboard").json()
+    parts = [client.get("/api/analytics/dashboard", params={"app_id": a["id"]}).json() for a in opened]
+    gross = [next(k["value"] for k in d["kpis"] if k["key"] == "total_revenue") for d in (free, *parts)]
+    assert gross[0] == gross[1] + gross[2] > 0 and free["kpis"] != whole["kpis"]
+    assert client.get("/api/analytics/dashboard", params={"app_id": locked[0]["id"]}).status_code == 402
+    assert client.get(f"/api/analytics/applications/{locked[0]['id']}").status_code == 402
+    assert client.get(f"/api/analytics/applications/{opened[0]['id']}").status_code == 200
+    for page in ("revenue", "subscriptions", "advertising", "ad-spend", "insights"):
+        assert client.get(f"/api/analytics/{page}").status_code == 402, page
+    assert client.get("/api/integrations").status_code == 200 and integrations
+
+
 def test_free_plan_locks_pro_modules(client):
+    _set_plan(client, "free")
     assert client.get("/api/settings").json()["plan"]["effective_plan"] == "free"
     for path in (
         "/api/audience/users",
@@ -296,6 +321,62 @@ def test_billing_webhook_sets_plan(client, anon, monkeypatch):
         db.commit()
 
 
+def test_prices_and_checkout(client, monkeypatch):
+    cfg = get_settings()
+    monkeypatch.setattr(cfg, "pro_price_monthly", 1900)
+    monkeypatch.setattr(cfg, "pro_price_yearly", 0)
+    assert client.get("/api/billing/prices").json() == [
+        {"interval": "month", "amount": 1900, "currency": "USD"}
+    ]
+    assert client.post("/api/billing/checkout", json={"interval": "month"}).status_code == 409
+
+    # With Stripe connected the amounts come from Stripe, not from the settings.
+    sent = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.append((req.url.path, dict(httpx.QueryParams(req.content.decode()))))
+        if req.url.path.startswith("/v1/prices/"):
+            yearly = req.url.path.endswith("price_y")
+            return httpx.Response(200, json={"unit_amount": 25000 if yearly else 2500, "currency": "eur"})
+        if req.url.path == "/v1/customers":
+            return httpx.Response(200, json={"id": "cus_9"})
+        return httpx.Response(200, json={"url": "https://checkout.stripe.com/x"})
+
+    monkeypatch.setattr(
+        "app.api.billing.make_http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setattr("app.api.billing._price_cache", None)
+    monkeypatch.setattr(cfg, "billing_stripe_secret_key", "sk_test_x")
+    monkeypatch.setattr(cfg, "billing_stripe_price_id", "price_m")
+    assert client.post("/api/billing/checkout", json={"interval": "year"}).status_code == 409
+    monkeypatch.setattr(cfg, "billing_stripe_price_id_yearly", "price_y")
+    assert client.get("/api/billing/prices").json() == [
+        {"interval": "month", "amount": 2500, "currency": "EUR"},
+        {"interval": "year", "amount": 25000, "currency": "EUR"},
+    ]
+    ws_id = _ws_id(client)
+    try:
+        for body, price in (
+            ({"interval": "year"}, "price_y"),
+            ({"interval": "month"}, "price_m"),
+            (None, "price_m"),
+        ):
+            r = client.post("/api/billing/checkout", json=body)
+            assert r.json() == {"url": "https://checkout.stripe.com/x"}, r.text
+            assert sent[-1][1]["line_items[0][price]"] == price
+            assert sent[-1][1]["success_url"].endswith("/billing?billing=success")
+        with SessionLocal() as db:
+            ws = db.get(Workspace, ws_id)
+            ws.plan, ws.stripe_subscription_id = "pro", "sub_9"
+            db.commit()
+        assert client.post("/api/billing/checkout").status_code == 409
+    finally:
+        with SessionLocal() as db:
+            ws = db.get(Workspace, ws_id)
+            ws.plan, ws.stripe_customer_id, ws.stripe_subscription_id = "free", None, None
+            db.commit()
+
+
 def test_signature_rejects_old_timestamps():
     raw, sig = _signed({"a": 1}, "s", ts=1_000)
     assert verify_signature(raw, sig, "s", now=1_100)
@@ -314,3 +395,99 @@ def test_retention_purge(pro):
         assert db.scalar(
             select(func.count()).select_from(PushCampaign).where(PushCampaign.workspace_id == ws_id)
         )
+
+
+def _app_user(app_id: int, external_id: str) -> AppUser | None:
+    with SessionLocal() as db:
+        return db.scalar(
+            select(AppUser).where(AppUser.application_id == app_id, AppUser.external_id == external_id)
+        )
+
+
+def test_identify_keeps_the_sent_signup_and_last_seen_times(pro, anon):
+    app_id, key = _new_app(pro, "Backend App")
+    h = {"X-DevPulse-Key": key}
+    joined = datetime.now() - timedelta(days=200)
+    seen = datetime.now() - timedelta(days=40)
+    r = anon.post(
+        "/api/ingest/v1/identify",
+        headers=h,
+        json={"user_id": "u1", "first_seen_at": joined.isoformat(), "last_seen_at": seen.isoformat()},
+    )
+    assert r.status_code == 202, r.text
+    u = _app_user(app_id, "u1")
+    assert abs((u.first_seen_at - joined).total_seconds()) < 1
+    assert abs((u.last_seen_at - seen).total_seconds()) < 1
+
+    # An older last_seen does not move it back; a later signup time does not move the signup forward.
+    anon.post(
+        "/api/ingest/v1/identify",
+        headers=h,
+        json={
+            "user_id": "u1",
+            "first_seen_at": (joined + timedelta(days=5)).isoformat(),
+            "last_seen_at": (seen - timedelta(days=5)).isoformat(),
+        },
+    )
+    u = _app_user(app_id, "u1")
+    assert abs((u.first_seen_at - joined).total_seconds()) < 1
+    assert abs((u.last_seen_at - seen).total_seconds()) < 1
+
+    # Times in the future are kept at now.
+    anon.post(
+        "/api/ingest/v1/identify",
+        headers=h,
+        json={"user_id": "u2", "first_seen_at": (datetime.now() + timedelta(days=3)).isoformat()},
+    )
+    u = _app_user(app_id, "u2")
+    assert u.first_seen_at <= datetime.now() and u.last_seen_at >= u.first_seen_at
+
+
+def test_identify_batch(pro, anon):
+    app_id, key = _new_app(pro, "Batch App")
+    h = {"X-DevPulse-Key": key}
+    users = [
+        {
+            "user_id": f"b{i}",
+            "email": f"b{i}@example.com",
+            "first_seen_at": (datetime.now() - timedelta(days=i)).isoformat(),
+            "last_seen_at": (datetime.now() - timedelta(hours=i)).isoformat(),
+            "premium": {"active": i % 2 == 0, "source": "store"},
+        }
+        for i in range(100)
+    ]
+    r = anon.post("/api/ingest/v1/identify/batch", headers=h, json={"users": users})
+    assert r.status_code == 202, r.text
+    assert r.json() == {"accepted": 100, "deleted": 0}
+    assert _app_user(app_id, "b10").email == "b10@example.com"
+    assert _app_user(app_id, "b10").premium is True
+
+    # Sending the same users again updates them instead of adding more.
+    r = anon.post("/api/ingest/v1/identify/batch", headers=h, json={"users": users[:10]})
+    assert r.json() == {"accepted": 10, "deleted": 0}
+    with SessionLocal() as db:
+        n = db.scalar(select(func.count()).select_from(AppUser).where(AppUser.application_id == app_id))
+    assert n == 100
+
+    # At most 100 per request; a wrong key is refused.
+    big = [{"user_id": f"x{i}"} for i in range(101)]
+    assert anon.post("/api/ingest/v1/identify/batch", headers=h, json={"users": big}).status_code == 422
+    bad = {"X-DevPulse-Key": "dpk_wrong"}
+    assert (
+        anon.post("/api/ingest/v1/identify/batch", headers=bad, json={"users": users[:1]}).status_code == 401
+    )
+
+
+def test_premium_end_date_in_the_future_is_kept(pro, anon):
+    app_id, key = _new_app(pro, "Premium App")
+    until = datetime.now().astimezone() + timedelta(days=30)
+    r = anon.post(
+        "/api/ingest/v1/identify",
+        headers={"X-DevPulse-Key": key},
+        json={"user_id": "p1", "premium": {"active": True, "source": "store", "until": until.isoformat()}},
+    )
+    assert r.status_code == 202, r.text
+    u = _app_user(app_id, "p1")
+    assert abs((u.premium_until - until.replace(tzinfo=None)).total_seconds()) < 1
+    users = pro.get(f"/api/audience/users?application_id={app_id}").json()["items"]
+    assert next(x for x in users if x["external_id"] == "p1")["premium"] is True

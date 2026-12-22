@@ -83,3 +83,28 @@ def test_insights_are_deterministic(client):
     assert a == b
     assert a["generator"] == "rules-v1"
     assert a["insights"]
+
+
+def test_active_subscriptions_survive_store_reporting_delay(client):
+    """Stores report snapshots days late: the latest one still counts for 'today'."""
+    from datetime import date, timedelta
+
+    from sqlalchemy import delete, select
+
+    from app.db import SessionLocal
+    from app.models import SubscriptionSnapshot
+
+    apps = [a for a in client.get("/api/applications").json() if a["active_subscriptions"] > 0]
+    assert apps
+    app = apps[0]
+    with SessionLocal() as db:
+        db.execute(
+            delete(SubscriptionSnapshot).where(
+                SubscriptionSnapshot.application_id == app["id"],
+                SubscriptionSnapshot.day > date.today() - timedelta(days=4),
+            )
+        )
+        db.commit()
+        assert db.scalar(select(SubscriptionSnapshot.id).where(SubscriptionSnapshot.application_id == app["id"]))
+    after = next(a for a in client.get("/api/applications").json() if a["id"] == app["id"])
+    assert after["active_subscriptions"] > 0

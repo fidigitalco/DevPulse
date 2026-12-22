@@ -10,19 +10,22 @@ from collections import deque
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from app.api.deps import DB
+from app.api.links import attribute_from_click, ip_fingerprint
 from app.models import AppEvent, Application, AppUser, Feedback, LogEntry, PushDevice
 from app.services.audience import (
     DELETE_REASONS,
+    as_local_naive,
     get_or_create_user,
     local_naive,
     norm_platform,
     record_crash,
 )
+from app.services.redact import mask_data, mask_text
 
 router = APIRouter(prefix="/api/ingest/v1", tags=["ingest"])
 
@@ -92,7 +95,17 @@ class IdentifyBody(Context):
     source: Annotated[str, Field(max_length=64)] | None = None
     campaign: Str120 | None = None
     premium: Premium | None = None
+    # The account is blocked in the app (cannot sign in).
+    blocked: bool | None = None
     properties: dict | None = None
+    # For a backend that sends users it already has: when the account was created and when it was
+    # last used. Without them a user counts as new and active on the day DevPulse first hears of it.
+    first_seen_at: datetime | None = None
+    last_seen_at: datetime | None = None
+
+
+class IdentifyBatchBody(BaseModel):
+    users: Annotated[list[IdentifyBody], Field(min_length=1, max_length=100)]
 
 
 class EventIn(BaseModel):
@@ -139,6 +152,12 @@ class DeleteUserBody(BaseModel):
     user_id: Annotated[str, Field(min_length=1, max_length=128)]
     reason: str = ""
     note: Annotated[str, Field(max_length=500)] = ""
+    # Who deleted it: the person themselves (default), an admin, or a merge into another account.
+    source: Literal["self", "admin", "merge"] = "self"
+    # Where: ios | android | web | page (a delete page) | admin.
+    via: Annotated[str, Field(max_length=16)] = ""
+    # The admin's name, when source is "admin".
+    deleted_by: Annotated[str, Field(max_length=160)] = ""
 
 
 def _user(db, app: Application, ctx: Context, when: datetime) -> AppUser | None:
@@ -156,12 +175,18 @@ def _user(db, app: Application, ctx: Context, when: datetime) -> AppUser | None:
     return user
 
 
-@router.post("/identify", status_code=202)
-def identify(body: IdentifyBody, app: IngestApp, db: DB) -> dict:
-    now = datetime.now()
-    user = _user(db, app, body, now)
+def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUser | None:
+    """Create or update one user from an identify body. None when the user was deleted."""
+    # local_naive also keeps a time sent from the future at now.
+    first_seen = local_naive(body.first_seen_at) if body.first_seen_at else None
+    last_seen = local_naive(body.last_seen_at) if body.last_seen_at else now
+    user = _user(db, app, body, last_seen)
     if user is None:
-        return {"ok": False, "reason": "deleted"}
+        return None
+    if first_seen is not None and first_seen < user.first_seen_at:
+        user.first_seen_at = first_seen
+    if user.last_seen_at < user.first_seen_at:
+        user.last_seen_at = user.first_seen_at
     for field in ("email", "name", "auth_provider", "language", "source", "campaign"):
         value = getattr(body, field)
         if value is not None:
@@ -174,11 +199,36 @@ def identify(body: IdentifyBody, app: IngestApp, db: DB) -> dict:
     if body.premium is not None:
         user.premium = body.premium.active
         user.premium_source = body.premium.source if body.premium.active else ""
-        user.premium_until = local_naive(body.premium.until) if body.premium.until else None
+        if body.premium.active:
+            user.ever_premium = True
+        # An end date is in the future by nature: converted, never clamped to now.
+        user.premium_until = as_local_naive(body.premium.until) if body.premium.until else None
+    if body.blocked is not None:
+        user.blocked = body.blocked
     if body.properties:
         user.properties = {**(user.properties or {}), **body.properties}
+    return user
+
+
+@router.post("/identify", status_code=202)
+def identify(body: IdentifyBody, app: IngestApp, db: DB, request: Request) -> dict:
+    now = datetime.now()
+    user = _identify(db, app, body, now)
+    if user is None:
+        return {"ok": False, "reason": "deleted"}
+    # Called from the device: a new user without a source may have come from a tracked link.
+    attribute_from_click(db, app, user, ip_fingerprint(request), now)
     db.commit()
     return {"ok": True}
+
+
+@router.post("/identify/batch", status_code=202)
+def identify_batch(body: IdentifyBatchBody, app: IngestApp, db: DB) -> dict:
+    """Up to 100 users in one request, for a backend sending its users (also the existing ones)."""
+    now = datetime.now()
+    deleted = sum(_identify(db, app, u, now) is None for u in body.users)
+    db.commit()
+    return {"accepted": len(body.users) - deleted, "deleted": deleted}
 
 
 @router.post("/events", status_code=202)
@@ -212,9 +262,10 @@ def logs(body: LogsBody, app: IngestApp, db: DB) -> dict:
                 application_id=app.id,
                 app_user_id=user.id if user else None,
                 level=entry.level,
-                message=entry.message,
-                context=entry.context,
-                data=entry.data,
+                # Purchase / push tokens are never stored in clear (app.services.redact).
+                message=mask_text(entry.message),
+                context=mask_text(entry.context),
+                data=mask_data(entry.data),
                 platform=norm_platform(body.platform),
                 app_version=body.app_version,
                 occurred_at=local_naive(entry.ts),
@@ -293,6 +344,9 @@ def delete_user(body: DeleteUserBody, app: IngestApp, db: DB) -> dict:
     if user is None or user.deleted_at is not None:
         return {"ok": True}
     anonymize(db, user, body.reason if body.reason in DELETE_REASONS else "", body.note)
+    user.delete_source = body.source
+    user.delete_via = body.via
+    user.deleted_by = body.deleted_by if body.source == "admin" else ""
     db.commit()
     return {"ok": True}
 

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '@/lib/api'
 import { setFormatLocale, setFormatStrings } from '@/lib/format'
+import { reloadForNewVersion } from '@/lib/lazyPage'
 import { detectLanguage, findLanguage, LANGUAGES, STORAGE_KEY, type Language } from './languages'
 import en, { type MessageKey, type Messages } from './locales/en'
 
@@ -61,7 +62,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
         setMessages(m.default)
         apply(lang)
       })
-      .catch(() => alive && setMessages(en))
+      .catch(() => {
+        if (alive && !reloadForNewVersion()) setMessages(en)
+      })
       .finally(() => alive && setReady(true))
     return () => {
       alive = false
@@ -82,7 +85,16 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18n>(() => {
     const lookup = (key: string): string | undefined =>
       (messages as Record<string, string>)[key] ?? (en as Record<string, string>)[key]
-    setFormatStrings({ weekOf: lookup('chart.weekOf')!, justNow: lookup('time.justNow')! })
+    setFormatStrings({
+      weekOf: lookup('chart.weekOf')!,
+      justNow: lookup('time.justNow')!,
+      ago: {
+        minutes: lookup('time.minutesAgo')!,
+        hours: lookup('time.hoursAgo')!,
+        days: lookup('time.daysAgo')!,
+        yesterday: lookup('time.yesterday')!,
+      },
+    })
     return {
       lang,
       languages: LANGUAGES,

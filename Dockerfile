@@ -9,6 +9,8 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 # Same-origin API: the browser calls /api on the host that served the page.
 ENV VITE_API_BASE_URL=
+# Telegram support bot username: read from frontend/.env.production; --build-arg VITE_TELEGRAM_BOT_USERNAME=... overrides it.
+ARG VITE_TELEGRAM_BOT_USERNAME
 RUN npm run build
 
 FROM python:3.13-slim
@@ -23,6 +25,8 @@ WORKDIR /app
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
+COPY backend/migrations ./migrations
+COPY backend/alembic.ini ./
 COPY --from=web /web/dist ./static
 RUN useradd --create-home --uid 10001 devpulse && mkdir -p /data && chown devpulse /data
 USER devpulse

@@ -2,16 +2,23 @@ import { Menu, ServerCrash, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Button, IconButton } from '@/components/ui/Button'
+import { useAuth } from '@/context/AuthContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
+import { HelpProvider } from '@/help/HelpContext'
+import { RealDataMoment } from '@/onboarding/RealDataMoment'
 import { useT } from '@/i18n/I18nProvider'
 import { ApiError } from '@/lib/api'
 import { Logo, SidebarContent } from './Sidebar'
 import { Notifications } from './Notifications'
+import { DESKTOP, useMediaQuery } from '@/hooks/useMediaQuery'
 
 export function AppShell() {
   const [drawer, setDrawer] = useState(false)
+  const desktop = useMediaQuery(DESKTOP)
   const location = useLocation()
   const { t } = useT()
+  const { state } = useAuth()
+  const userId = state.status === 'signed-in' ? state.session.user.id : 0
 
   useEffect(() => setDrawer(false), [location.pathname])
   useEffect(() => {
@@ -19,42 +26,46 @@ export function AppShell() {
   }, [location.pathname])
 
   return (
-    <div className="flex min-h-screen">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[70] focus:rounded focus:bg-accent focus:px-3 focus:py-1.5 focus:text-accent-fg">
-        {t('nav.skip')}
-      </a>
-      <aside className="fixed inset-y-0 start-0 z-30 hidden w-56 border-e border-border bg-bg lg:block">
-        <SidebarContent />
-      </aside>
+    <HelpProvider userId={userId}>
+      <div className="flex min-h-screen">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[70] focus:rounded focus:bg-accent focus:px-3 focus:py-1.5 focus:text-accent-fg">
+          {t('nav.skip')}
+        </a>
+        <aside className="fixed inset-y-0 start-0 z-30 hidden w-56 border-e border-border bg-bg lg:block">
+          <SidebarContent />
+        </aside>
 
-      {drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={t('nav.navigation')}>
-          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} aria-hidden />
-          <aside className="absolute inset-y-0 start-0 w-64 animate-fade-in border-e border-border bg-bg">
-            <IconButton label={t('nav.close')} onClick={() => setDrawer(false)} className="absolute end-2 top-3">
-              <X className="h-4 w-4" />
-            </IconButton>
-            <SidebarContent onNavigate={() => setDrawer(false)} />
-          </aside>
-        </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col lg:ps-56">
-        <header className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-border bg-bg/85 px-3 backdrop-blur lg:hidden">
-          <div className="flex items-center gap-2">
-            <IconButton label={t('nav.open')} onClick={() => setDrawer(true)}>
-              <Menu className="h-4 w-4" />
-            </IconButton>
-            <Logo />
+        {drawer && (
+          <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={t('nav.navigation')}>
+            <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} aria-hidden />
+            <aside className="absolute inset-y-0 start-0 w-64 animate-fade-in border-e border-border bg-bg">
+              <IconButton label={t('nav.close')} onClick={() => setDrawer(false)} className="absolute end-2 top-3">
+                <X className="h-4 w-4" />
+              </IconButton>
+              <SidebarContent onNavigate={() => setDrawer(false)} />
+            </aside>
           </div>
-          <Notifications />
-        </header>
-        <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8 lg:pt-6">
-          <ApiOfflineBanner />
-          <Outlet />
-        </main>
+        )}
+
+        <div className="flex min-w-0 flex-1 flex-col lg:ps-56">
+          <header className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-border bg-bg/85 px-3 backdrop-blur lg:hidden">
+            <div className="flex items-center gap-2">
+              <IconButton label={t('nav.open')} onClick={() => setDrawer(true)} data-tour="nav.menu">
+                <Menu className="h-4 w-4" />
+              </IconButton>
+              <Logo />
+            </div>
+            {/* One bell at a time: the header's on desktop, this one on small screens (one fetch). */}
+            {!desktop && <Notifications />}
+          </header>
+          <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8 lg:pt-6">
+            <ApiOfflineBanner />
+            <Outlet />
+          <RealDataMoment />
+          </main>
+        </div>
       </div>
-    </div>
+    </HelpProvider>
   )
 }
 

@@ -38,7 +38,12 @@ function PremiumContent() {
     <div className="space-y-4">
       <StatGrid>
         <StatTile label={t('premium.count')} value={formatNumber(d?.premium_count)} tone="accent" loading={!d} />
-        <StatTile label={t('premium.conversion')} value={formatPercent(d?.conversion)} hint={d && t('premium.ofUsers', { n: formatNumber(d.total_users) })} loading={!d} />
+        <StatTile
+          label={t('premium.conversion')}
+          value={formatPercent(d?.conversion)}
+          hint={d && t('premium.paidHint', { paid: formatNumber(d.paying_count), n: formatNumber(d.total_users) })}
+          loading={!d}
+        />
         <StatTile label={t('users.premium.store')} value={formatNumber(d?.breakdown.store)} loading={!d} />
         <StatTile label={t('users.premium.trial')} value={formatNumber(d?.breakdown.trial)} tone="pos" loading={!d} />
         <StatTile label={t('premium.expiring')} value={formatNumber(d?.expiring_7d)} tone="warn" loading={!d} />

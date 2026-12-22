@@ -10,7 +10,11 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       // In development, /api is proxied to FastAPI so the browser never needs CORS or secrets.
-      proxy: { '/api': { target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:8000', changeOrigin: true } },
+      proxy: {
+        '/api': { target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:8000', changeOrigin: true },
+        // Tracked links (/go/<slug>) are served by the API too.
+        '/go': { target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:8000', changeOrigin: true },
+      },
     },
     build: {
       rollupOptions: {

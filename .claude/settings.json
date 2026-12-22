@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/python -m pip install --disable-pip-version-check -q alembic)",
+      "Bash(.venv/bin/python -c \"import alembic, sqlalchemy; print\\(alembic.__version__, sqlalchemy.__version__\\)\")",
+      "Bash(.venv/bin/python -m pip list)",
+      "Bash(.venv/bin/python -m pytest -q)"
+    ]
+  }
+}

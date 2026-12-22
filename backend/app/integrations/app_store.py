@@ -10,8 +10,12 @@ signed with a short-lived ES256 JWT. The vendor number is shown in Payments and 
   (proceeds currency); the fee is their difference, converted to the proceeds currency when the
   two currencies differ. Negative units are refunds. First-time downloads come from the app
   product types (1, 1F, 1T, F1).
-* ``SUBSCRIPTION/SUMMARY`` (daily, version 1_4): active paid subscriptions per app and an MRR
-  estimate from customer price and subscription duration.
+* ``SUBSCRIPTION/SUMMARY`` (daily, version 1_4): active paid subscriptions per app and MRR from
+  developer proceeds (net of Apple's commission) and subscription duration.
+* ``SUBSCRIPTION_EVENT/SUMMARY`` (daily, version 1_4): new paid subscriptions (Subscribe,
+  Reactivate, a paid introductory offer, a free trial turning paid) and cancellations (Cancel).
+  Renewals, plan changes and recovery from billing retry are neither. Without access to this
+  report the sync still succeeds and counts none.
 
 Apple publishes a day's report the following day; days without a report (404) are skipped.
 
@@ -29,6 +33,7 @@ import io
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import httpx
@@ -42,6 +47,7 @@ from app.integrations.base import (
     InvalidCredentials,
     NormalizedAnalyticsDay,
     NormalizedRevenue,
+    NormalizedReview,
     NormalizedSubscriptionDay,
     ProviderAdapter,
     ProviderError,
@@ -51,9 +57,14 @@ from app.integrations.base import (
 API_ROOT = "https://api.appstoreconnect.apple.com"
 API = f"{API_ROOT}/v1/salesReports"
 DOWNLOAD_TYPES = {"1", "1F", "1T", "F1", "1E", "1EP", "1EU"}
+MAX_REVIEW_PAGES = 25
 IAP_TYPES = {"IA1", "IA9", "IAY", "IAC", "FI1", "IA1-M", "IA9-M", "IAY-M", "IAC-M"}
 SUBSCRIPTION_TYPES = {"IAY", "IA9", "IAC", "IAY-M", "IA9-M", "IAC-M"}
 PLATFORM_BY_TYPE = {"1": "ios", "1F": "ios", "1T": "ios", "F1": "macos"}
+# Subscription events that start a paid subscription / end one (compared in lower case).
+NEW_EVENTS = {"subscribe", "reactivate", "reactivate with upgrade", "reactivate with downgrade",
+              "reactivate with crossgrade"}  # fmt: skip
+CANCEL_EVENTS = {"cancel"}
 DURATION_MONTHS = {
     "1 Week": 12 / 52,
     "1 Month": 1,
@@ -104,6 +115,14 @@ def _parse_day(v: str) -> date | None:
     return None
 
 
+def _local_time(v: str | None) -> datetime | None:
+    """An ISO timestamp as the server's naive local time, like every stored timestamp."""
+    if not v:
+        return None
+    d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
 # Analytics report metric extraction: (report kind, row) -> {metric: count}
 def _discovery_metrics(row: dict[str, str]) -> dict[str, int]:
     event = row.get("event", "").lower()
@@ -135,13 +154,14 @@ class StoreAnalytics:
     def __init__(self) -> None:
         self.days: dict[tuple[str, date], dict[str, int]] = {}
         self.names: dict[str, str] = {}
+        self.ids: dict[str, tuple[str | None, str]] = {}  # ref -> (bundle id, Apple ID)
 
 
 class AppStoreConnectAdapter(ProviderAdapter):
     provider_id = "app_store_connect"
     display_name = "App Store Connect"
     description = "Sales, proceeds, subscriptions and downloads for your iOS and macOS apps."
-    capabilities = ("revenue", "subscriptions", "app_analytics")
+    capabilities = ("revenue", "subscriptions", "app_analytics", "reviews")
     reports_stores = ("app_store",)
     docs_url = "https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api"
     credential_fields = (
@@ -226,15 +246,30 @@ class AppStoreConnectAdapter(ProviderAdapter):
         downloads: dict[tuple[str, date], int] = defaultdict(int)
         sku_names: dict[str, str] = {}
         sku_platforms: dict[str, set[str]] = defaultdict(set)
+        sku_apple: dict[str, str] = {}  # app SKU -> Apple ID, from the sales report
+        events: dict[tuple[str, date], list[int]] = defaultdict(
+            lambda: [0, 0]
+        )  # (ref, day) -> [new, cancels]
+        events_ok = True
         d = start
         while d <= min(end, date.today() - timedelta(days=1)):
             if time.monotonic() - issued > 900:  # tokens live 20 minutes
                 token, issued = self._token(credentials), time.monotonic()
             for i, row in enumerate(self._report(http, token, credentials, "SALES", "SUMMARY", "1_1", d)):
-                self._sales_row(row, i, d, result, downloads, sku_names, sku_platforms, fx)
+                self._sales_row(row, i, d, result, downloads, sku_names, sku_platforms, fx, sku_apple)
             for row in self._report(http, token, credentials, "SUBSCRIPTION", "SUMMARY", "1_4", d):
-                self._subscription_row(row, d, result, sku_names)
+                self._subscription_row(row, d, result, sku_names, sku_apple)
+            if events_ok:
+                try:
+                    rows = self._report(http, token, credentials, "SUBSCRIPTION_EVENT", "SUMMARY", "1_4", d)
+                except (ProviderError, InvalidCredentials) as e:
+                    events_ok = False
+                    result.notes.append(f"New subscriptions and cancellations are unavailable: {e}")
+                    rows = []
+                for row in rows:
+                    self._event_row(row, d, events, sku_names, sku_apple)
             d += timedelta(days=1)
+        self._apply_events(result, events)
         for (ref, day), n in downloads.items():
             result.analytics.append(NormalizedAnalyticsDay(ref, day, downloads=n))
         refs = {r.application_ref for r in result.revenue} | set(
@@ -249,17 +284,82 @@ class AppStoreConnectAdapter(ProviderAdapter):
             return state["token"]
 
         store = self._store_analytics(http, fresh_token, start, min(end, date.today()), result.notes)
+        self._reviews(http, fresh_token, store.ids, start, result)
         for (ref, day), metrics in store.days.items():
             result.analytics.append(NormalizedAnalyticsDay(ref, day, **metrics))
             refs.add(ref)
         for ref, name in store.names.items():
             sku_names.setdefault(ref.split(":", 1)[1], name)
-        for ref in refs:
+        for ref in refs | set(store.ids):
             sku = ref.split(":", 1)[1]
+            bundle_id, apple_id = store.ids.get(ref, (None, None))
+            # Without the apps API (key role too narrow) the sales report still gives the Apple ID,
+            # which AdMob reports as the iOS app's store id: enough to match the two.
+            apple_id = apple_id or sku_apple.get(sku)
             result.apps[ref] = AppInfo(
-                sku_names.get(sku, sku), tuple(sorted(sku_platforms.get(sku, {"ios"})))
+                sku_names.get(sku, sku),
+                tuple(sorted(sku_platforms.get(sku, {"ios"}))),
+                bundle_id,
+                (apple_id,) if apple_id else (),
             )
         return result
+
+    # ---------------------------------------------------------------- reviews
+    def _reviews(self, http, token_fn, ids: dict, start: date, result: FetchResult) -> None:
+        """Written reviews since ``start``, newest first. Needs a key that may read the apps (App
+        Manager, Admin, Customer Support…); a sales-only key simply gets none."""
+        for ref, (_bundle, apple_id) in ids.items():
+            url: str | None = f"/v1/apps/{apple_id}/customerReviews"
+            params = {"sort": "-createdDate", "limit": 200, "include": "response"}
+            for _ in range(MAX_REVIEW_PAGES):
+                try:
+                    resp = self._api(http, token_fn(), url, params)
+                    raise_for_provider(resp, "App Store Connect")
+                except (ProviderError, httpx.HTTPError) as e:
+                    result.notes.append(f"App Store reviews are unavailable: {e}")
+                    return
+                body = resp.json()
+                replies = {
+                    i["id"]: i.get("attributes") or {}
+                    for i in body.get("included") or []
+                    if i.get("type") == "customerReviewResponses"
+                }
+                oldest = None
+                for r in body.get("data") or []:
+                    a = r.get("attributes") or {}
+                    oldest = _local_time(a.get("createdDate"))
+                    if oldest is None or oldest.date() < start:
+                        continue
+                    link = ((r.get("relationships") or {}).get("response") or {}).get("data") or {}
+                    reply = replies.get(link.get("id")) or {}
+                    result.reviews.append(
+                        NormalizedReview(
+                            application_ref=ref,
+                            external_id=str(r["id"]),
+                            rating=int(a.get("rating") or 0),
+                            reviewed_at=oldest,
+                            title=a.get("title") or "",
+                            body=a.get("body") or "",
+                            author=a.get("reviewerNickname") or "",
+                            territory=a.get("territory") or "",
+                            reply=reply.get("responseBody"),
+                            replied_at=_local_time(reply.get("lastModifiedDate")),
+                        )
+                    )
+                url, params = (body.get("links") or {}).get("next"), None
+                if not url or oldest is None or oldest.date() < start:
+                    break
+
+    def reply_to_review(self, credentials, http, store_ref: str, review_id: str, text: str) -> None:
+        body = {
+            "data": {
+                "type": "customerReviewResponses",
+                "attributes": {"responseBody": text},
+                "relationships": {"review": {"data": {"type": "customerReviews", "id": review_id}}},
+            }
+        }
+        resp = self._api(http, self._token(credentials), "/v1/customerReviewResponses", None, "POST", body)
+        raise_for_provider(resp, "App Store Connect")
 
     # ------------------------------------------------------- analytics reports
     def _api(
@@ -312,10 +412,16 @@ class AppStoreConnectAdapter(ProviderAdapter):
         except ProviderError as e:
             notes.append(f"App Store analytics (impressions, page views) skipped: {e}")
             return out
+        listed = []
+        # Every app in the account becomes an application, also a new one without sales yet.
         for app in apps:
             attrs = app.get("attributes") or {}
             ref = f"asc:{attrs.get('sku') or app['id']}"
-            name = attrs.get("name") or ref
+            out.ids[ref] = (attrs.get("bundleId"), str(app["id"]))
+            if attrs.get("name"):
+                out.names[ref] = attrs["name"]
+            listed.append((app, ref, attrs.get("name") or ref))
+        for app, ref, name in listed:
             try:
                 request_id = self._ongoing_request(http, token_fn, app["id"], notes, name)
                 if request_id is None:
@@ -335,7 +441,6 @@ class AppStoreConnectAdapter(ProviderAdapter):
             except ProviderError as e:
                 notes.append(f"App Store analytics for {name} skipped: {e}")
                 continue
-            out.names[ref] = name
         return out
 
     def _read_report(self, http, token_fn, report_id: str, ref: str, start, end, extract, out) -> None:
@@ -369,7 +474,9 @@ class AppStoreConnectAdapter(ProviderAdapter):
             for day, metrics in totals.items():
                 out.days.setdefault((ref, day), {}).update(metrics)
 
-    def _sales_row(self, row, index, day, result, downloads, sku_names, sku_platforms, fx) -> None:
+    def _sales_row(
+        self, row, index, day, result, downloads, sku_names, sku_platforms, fx, sku_apple=None
+    ) -> None:
         ptype = (row.get("Product Type Identifier") or "").strip()
         sku = (row.get("SKU") or "").strip()
         parent = (row.get("Parent Identifier") or "").strip()
@@ -377,6 +484,9 @@ class AppStoreConnectAdapter(ProviderAdapter):
         if ptype in DOWNLOAD_TYPES:
             sku_names[sku] = row.get("Title") or sku
             sku_platforms[sku].add(PLATFORM_BY_TYPE.get(ptype, "ios"))
+            apple_id = (row.get("Apple Identifier") or "").strip()
+            if sku_apple is not None and apple_id and not parent:
+                sku_apple.setdefault(sku, apple_id)
             if units > 0:
                 downloads[(f"asc:{sku}", day)] += units
         app_sku = parent if ptype in IAP_TYPES and parent else sku
@@ -411,14 +521,55 @@ class AppStoreConnectAdapter(ProviderAdapter):
             )
         )
 
-    def _subscription_row(self, row, day, result, sku_names) -> None:
+    @staticmethod
+    def _sub_ref(row, sku_names, sku_apple) -> str:
         name = (row.get("App Name") or "").strip()
         apple_id = (row.get("App Apple ID") or "").strip()
-        # Match the app to its SKU (from the sales report) by name; fall back to the Apple ID.
-        sku = next((s for s, n in sku_names.items() if n == name), None)
+        # Match the app to its SKU (from the sales report) by Apple ID, then by name; fall back to the
+        # Apple ID itself (which would otherwise give the same app a second link).
+        sku = next((s for s, a in (sku_apple or {}).items() if apple_id and a == apple_id), None)
+        sku = sku or next((s for s, n in sku_names.items() if n == name), None)
         ref = f"asc:{sku}" if sku else f"asc:{apple_id or name}"
         if not sku:
             sku_names.setdefault(ref.split(":", 1)[1], name or apple_id)
+        return ref
+
+    def _event_row(self, row, day, events, sku_names, sku_apple=None) -> None:
+        event = (row.get("Event") or "").strip().lower()
+        if not event:
+            return
+        intro = (row.get("Introductory Price Type") or "").strip().lower()
+        free_trial = "free" in intro
+        if event in NEW_EVENTS:
+            idx = 0
+        elif event == "start introductory price" and intro and not free_trial:
+            idx = 0  # a paid introductory offer counts as active from the start
+        elif event == "paid subscription from introductory price" and (free_trial or not intro):
+            idx = 0  # a free trial turned paid
+        elif event in CANCEL_EVENTS:
+            idx = 1
+        else:
+            return
+        qty = int(_num(row.get("Quantity")) or 1)
+        events[(self._sub_ref(row, sku_names, sku_apple), day)][idx] += qty
+
+    @staticmethod
+    def _apply_events(result: FetchResult, events) -> None:
+        """Put event counts on the day's subscription row of the app (or a row of their own)."""
+        if not events:
+            return
+        rows = {(s.application_ref, s.day): i for i, s in enumerate(result.subscriptions)}
+        for (ref, day), (new, cancels) in events.items():
+            i = rows.get((ref, day))
+            if i is None:
+                result.subscriptions.append(NormalizedSubscriptionDay(ref, day, 0, new, cancels, 0, "USD"))
+                rows[(ref, day)] = len(result.subscriptions) - 1
+            else:
+                s = result.subscriptions[i]
+                result.subscriptions[i] = replace(s, new=s.new + new, cancellations=s.cancellations + cancels)
+
+    def _subscription_row(self, row, day, result, sku_names, sku_apple=None) -> None:
+        ref = self._sub_ref(row, sku_names, sku_apple)
         active = int(
             _num(row.get("Active Standard Price Subscriptions"))
             + _num(row.get("Active Pay Up Front Introductory Offer Subscriptions"))

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/Badge'
 import { RefreshBar } from '@/components/ui/States'
 import { useWorkspace } from '@/context/WorkspaceContext'
+import { DESKTOP, useMediaQuery } from '@/hooks/useMediaQuery'
+import { PageHelpButton } from '@/help/PageHelp'
 import { useT } from '@/i18n/I18nProvider'
 import { AppFilter } from './AppFilter'
 import { DateRangePicker } from './DateRangePicker'
@@ -29,6 +31,7 @@ export function PageHeader({
   leading?: ReactNode
 }) {
   const { demoMode } = useWorkspace()
+  const desktop = useMediaQuery(DESKTOP)
   const { t } = useT()
   return (
     <div className="mb-5">
@@ -48,12 +51,15 @@ export function PageHeader({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {filters && appFilter && <AppFilter />}
-          {filters && dateFilter && <DateRangePicker />}
+          {filters && (appFilter || dateFilter) && (
+            <div data-tour="filters" className="flex flex-wrap items-center gap-2">
+              {appFilter && <AppFilter />}
+              {dateFilter && <DateRangePicker />}
+            </div>
+          )}
           {actions}
-          <div className="hidden lg:block">
-            <Notifications />
-          </div>
+          <PageHelpButton />
+          {desktop && <Notifications />}
         </div>
       </div>
       <div className="mt-4">

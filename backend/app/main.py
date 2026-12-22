@@ -1,20 +1,42 @@
 import asyncio
 import re
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.encoders import ENCODERS_BY_TYPE
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
-from app.api import analytics, applications, audience, auth, billing, ingest, integrations, push, settings
+from app.api import (
+    actions,
+    admin,
+    analytics,
+    applications,
+    audience,
+    auth,
+    billing,
+    channels,
+    growth,
+    ingest,
+    integrations,
+    links,
+    push,
+    settings,
+)
 from app.config import get_settings
 from app.csrf import IngestCorsMiddleware, OriginCheckMiddleware
 from app.db import SessionLocal, engine
 from app.migrate import upgrade_database
 from app.models import Notification
+from app.schemas import iso_timestamp
+
+# Endpoints that return plain dicts are encoded by FastAPI's jsonable_encoder: send their naive
+# (server-local) timestamps with the UTC offset too, like the Pydantic models do.
+ENCODERS_BY_TYPE[datetime] = iso_timestamp
 
 
 def _backfill_notification_templates() -> None:
@@ -93,6 +115,11 @@ def create_app() -> FastAPI:
         audience.router,
         push.router,
         billing.router,
+        admin.router,
+        links.router,
+        actions.router,
+        growth.router,
+        channels.router,
     ):
         app.include_router(r)
     if cfg.static_dir:

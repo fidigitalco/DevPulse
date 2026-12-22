@@ -7,6 +7,7 @@ import { Card, CardHeader } from '@/components/ui/Card'
 import { Segmented } from '@/components/ui/Segmented'
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/States'
 import { useAnalytics } from '@/hooks/useAnalytics'
+import { useServerAdmin } from '@/hooks/useServerAdmin'
 import { useT } from '@/i18n/I18nProvider'
 import type { MessageKey } from '@/i18n/locales/en'
 import { api } from '@/lib/api'
@@ -19,6 +20,7 @@ export default function InsightsPage() {
   const { t, lang } = useT()
   const { data, error, loading, fetching, reload } = useAnalytics((q) => api.insights({ ...q, lang: lang.code }))
   const [filter, setFilter] = useState<Filter>('all')
+  const admin = useServerAdmin()
   const items = data?.insights.filter((i) => filter === 'all' || i.category === filter) ?? []
 
   return (
@@ -98,9 +100,7 @@ export default function InsightsPage() {
                 </p>
               )}
               <p>{data?.ai ? t('ins.engineDescAi') : t('ins.engineDesc')}</p>
-              <p>
-                {t('ins.engineArch')}
-              </p>
+              {admin && <p>{t('ins.engineArch')}</p>}
             </div>
           </Card>
           <Card>

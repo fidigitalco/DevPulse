@@ -4,6 +4,7 @@ import type { Currency, Granularity, KpiUnit } from './types'
 let locale = 'en-US'
 let weekOf = 'Week of {date}'
 let justNow = 'just now'
+let ago = { minutes: '{n} min ago', hours: '{n} h ago', days: '{n} d ago', yesterday: 'yesterday' }
 
 let namedMonths = true
 
@@ -17,9 +18,27 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 function numericDate(d: Date, withYear: boolean) {
   return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}${withYear ? `.${d.getFullYear()}` : ''}`
 }
-export function setFormatStrings(s: { weekOf: string; justNow: string }) {
+export function setFormatStrings(s: { weekOf: string; justNow: string; ago?: typeof ago }) {
   weekOf = s.weekOf
   justNow = s.justNow
+  if (s.ago) ago = s.ago
+}
+
+/**
+ * Intl.RelativeTimeFormat for the UI language, or null when the browser has no data for it
+ * (Chrome prints "-5 h" / "yesterday" for Azerbaijani, for example).
+ */
+function relativeFormat(): Intl.RelativeTimeFormat | null {
+  try {
+    const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+    const lang = locale.split('-')[0]
+    if (!rtf.resolvedOptions().locale.startsWith(lang)) return null
+    if (/^[-−]/.test(rtf.format(-5, 'hour'))) return null
+    if (lang !== 'en' && rtf.format(-1, 'day') === 'yesterday') return null
+    return rtf
+  } catch {
+    return null
+  }
 }
 export function getFormatLocale() {
   return locale
@@ -41,14 +60,22 @@ export function toMajor(minor: number, currency = 'USD') {
   return minor / 10 ** minorUnit(currency)
 }
 
-export function formatMoney(minor: number | null | undefined, currency = 'USD', opts: { compact?: boolean; precise?: boolean } = {}) {
+/**
+ * Money with the currency's minor digits ($10.25, never "$10"), so amounts on a card add up.
+ * `compact` abbreviates from 10,000 ($12.3K); `whole` drops the minor digits (axis ticks).
+ */
+export function formatMoney(
+  minor: number | null | undefined,
+  currency = 'USD',
+  opts: { compact?: boolean; precise?: boolean; whole?: boolean } = {},
+) {
   if (minor === null || minor === undefined || Number.isNaN(minor)) return '—'
   const major = toMajor(minor, currency)
   const abs = Math.abs(major)
   if (opts.compact && abs >= 10_000) {
     return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(major)
   }
-  const digits = opts.precise || (abs > 0 && abs < 10) ? minorUnit(currency) : 0
+  const digits = opts.whole ? 0 : minorUnit(currency)
   return new Intl.NumberFormat(locale, {
     style: 'currency',
     currency,
@@ -122,16 +149,33 @@ export function timeAgo(iso: string | null) {
   if (!iso) return '—'
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
   if (s < 60) return justNow
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const rtf = relativeFormat()
+  const n = (tpl: string, v: number) => tpl.replace('{n}', new Intl.NumberFormat(locale).format(v))
   const m = Math.round(s / 60)
-  if (m < 60) return rtf.format(-m, 'minute')
+  if (m < 60) return rtf ? rtf.format(-m, 'minute') : n(ago.minutes, m)
   const h = Math.round(m / 60)
-  if (h < 24) return rtf.format(-h, 'hour')
-  return rtf.format(-Math.round(h / 24), 'day')
+  if (h < 24) return rtf ? rtf.format(-h, 'hour') : n(ago.hours, h)
+  const d = Math.round(h / 24)
+  if (rtf) return rtf.format(-d, 'day')
+  return d === 1 ? ago.yesterday : n(ago.days, d)
 }
 
 export function formatKpi(value: number | null | undefined, unit: string, currency: string, compact = false) {
   if (unit === 'money') return formatMoney(value, currency, { compact })
   if (unit === 'percent') return formatPercent(value)
   return formatNumber(value, { compact })
+}
+
+/** 1 234 567 bytes as "1.2 MB" in the UI language. */
+export function formatBytes(bytes: number | null | undefined) {
+  if (bytes === null || bytes === undefined || Number.isNaN(bytes)) return '—'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = Math.abs(bytes)
+  let i = 0
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000
+    i++
+  }
+  const digits = i === 0 || v >= 100 ? 0 : 1
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(v)} ${units[i]}`
 }

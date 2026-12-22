@@ -1,4 +1,4 @@
-"""Command line jobs: ``python -m app.cli sync|fx|digest|run|diagnose|copy-db``.
+"""Command line jobs: ``python -m app.cli sync|fx|digest|run|diagnose|doctor|copy-db|reset-password``.
 
 Use these from cron when the in-process scheduler is disabled (SCHEDULER_ENABLED=false).
 """
@@ -15,15 +15,21 @@ from app.models import Integration, Workspace
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
-    parser.add_argument("command", choices=["sync", "fx", "digest", "run", "diagnose", "plan", "copy-db"])
     parser.add_argument(
-        "provider", nargs="?", help="diagnose: e.g. admob, google_play_console; plan: free or pro"
+        "command",
+        choices=["sync", "fx", "digest", "run", "diagnose", "doctor", "plan", "copy-db", "reset-password"],
+    )
+    parser.add_argument(
+        "provider",
+        nargs="?",
+        help="diagnose: e.g. admob, google_play_console; plan: free or pro; "
+        "reset-password: the account's e-mail",
     )
     parser.add_argument("--days", type=int, default=14, help="for diagnose: days to fetch")
     parser.add_argument(
         "--all", action="store_true", help="sync every connected integration, not only due ones"
     )
-    parser.add_argument("--workspace", type=int, help="for diagnose and plan: the workspace id")
+    parser.add_argument("--workspace", type=int, help="for diagnose, doctor and plan: the workspace id")
     parser.add_argument("--until", help="for plan pro: last day of the paid period (YYYY-MM-DD)")
     parser.add_argument(
         "--from", dest="source", help="for copy-db: source DATABASE_URL (copied into DATABASE_URL)"
@@ -40,7 +46,28 @@ def main() -> None:
         return
     init_db()
     with SessionLocal() as db:
-        if args.command == "plan":
+        if args.command == "reset-password":
+            # For servers without SMTP. The password is typed, so it stays out of the shell history.
+            import getpass
+
+            from sqlalchemy import func
+
+            from app.auth.passwords import hash_password
+            from app.auth.sessions import revoke_user_sessions
+            from app.models import User
+            from app.schemas import PASSWORD_MIN
+
+            user = db.scalar(select(User).where(func.lower(User.email) == (args.provider or "").lower()))
+            if user is None:
+                parser.error("reset-password needs the e-mail of an existing account")
+            password = getpass.getpass("New password: ")
+            if len(password) < PASSWORD_MIN:
+                parser.error(f"the password needs at least {PASSWORD_MIN} characters")
+            user.password_hash = hash_password(password)
+            revoke_user_sessions(db, user)
+            db.commit()
+            print("Password changed; every device is signed out.")
+        elif args.command == "plan":
             from datetime import datetime
 
             if args.provider not in (None, "free", "pro"):
@@ -54,6 +81,10 @@ def main() -> None:
                 print(f"{ws.id}\t{ws.name}\t{ws.plan}{until}")
             if args.provider and args.workspace is None:
                 parser.error("plan free|pro needs --workspace <id> (run `plan` alone to list them)")
+        elif args.command == "doctor":
+            from app.doctor import doctor
+
+            print("\n".join(doctor(db, args.workspace)))
         elif args.command == "diagnose":
             from app.diagnose import diagnose
 

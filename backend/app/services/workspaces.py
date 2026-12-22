@@ -22,12 +22,9 @@ def create_workspace_for_user(db: Session, user: User, seed_demo: bool) -> Works
     db.add(ws)
     db.flush()
     db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role="owner"))
-    for provider in REGISTRY:
-        db.add(
-            Integration(
-                workspace_id=ws.id, provider=provider, status="demo" if seed_demo else "not_connected"
-            )
-        )
+    for provider, adapter in REGISTRY.items():
+        demo = seed_demo and adapter.demo_supported
+        db.add(Integration(workspace_id=ws.id, provider=provider, status="demo" if demo else "not_connected"))
     if seed_demo:
         _create_demo_apps(db, ws)
     db.commit()

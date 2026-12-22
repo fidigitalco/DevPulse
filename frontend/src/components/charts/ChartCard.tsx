@@ -23,7 +23,7 @@ interface Props {
   series: SeriesDef[]
   kind: ChartKind
   format: (v: number) => string
-  formatAxis: (v: number) => string
+  formatAxis: (v: number, max: number) => string
   loading?: boolean
   empty?: boolean
   emptyMessage?: string
@@ -146,8 +146,8 @@ function SeriesTable({
                 {formatBucket(p.bucket, granularity, true)}
               </th>
               {series.map((s) => (
-                <td key={s.key} className="tabular px-3 py-1.5 text-end text-fg">
-                  {format(p.values[s.key] ?? 0)}
+                <td key={s.key} className={`tabular px-3 py-1.5 text-end ${p.values[s.key] === null ? 'text-subtle' : 'text-fg'}`}>
+                  {p.values[s.key] === null ? t('chart.noData') : format(p.values[s.key] ?? 0)}
                 </td>
               ))}
             </tr>

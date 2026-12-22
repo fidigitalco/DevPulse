@@ -3,13 +3,14 @@
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Application, AppUser, CrashEvent, CrashGroup
+from app.models import Application, AppUser, AppUserDay, CrashEvent, CrashGroup
 
 PLATFORMS = {"ios", "android", "web"}
 DELETE_REASONS = {
@@ -41,6 +42,12 @@ def norm_platform(value: str | None) -> str:
     return v if v in PLATFORMS else ("unknown" if v else "")
 
 
+def as_local_naive(ts: datetime) -> datetime:
+    """Any offset as the server's naive local time, without moving a future time to now: for dates
+    that are meant to be ahead, such as the end of a subscription."""
+    return ts.astimezone().replace(tzinfo=None) if ts.tzinfo is not None else ts
+
+
 def local_naive(ts: datetime | None) -> datetime:
     """Client timestamps (any offset) as the server's naive local time, like the rest of the schema."""
     now = datetime.now()
@@ -51,11 +58,37 @@ def local_naive(ts: datetime | None) -> datetime:
     return min(ts, now)  # a device clock in the future must not reorder history
 
 
+def workspace_zone(name: str | None) -> tzinfo | None:
+    """The workspace's reporting time zone; None (the server's own) when it is not a valid zone."""
+    try:
+        return ZoneInfo(name) if name else None
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def zone_day(ts: datetime, zone: tzinfo | None) -> date:
+    """The reporting day of a stored (naive, server-local) time in ``zone``."""
+    return ts.astimezone(zone).date() if zone is not None else ts.date()
+
+
+def zone_today(zone: tzinfo | None) -> date:
+    return datetime.now(zone).date() if zone is not None else date.today()
+
+
+def zone_day_start(day: date, zone: tzinfo | None) -> datetime:
+    """Midnight of ``day`` in ``zone`` as a stored (naive, server-local) time, for range filters."""
+    if zone is None:
+        return datetime.combine(day, time.min)
+    return datetime.combine(day, time.min, tzinfo=zone).astimezone().replace(tzinfo=None)
+
+
 def get_or_create_user(db: Session, app: Application, external_id: str, when: datetime) -> AppUser:
     user = db.scalar(
         select(AppUser).where(AppUser.application_id == app.id, AppUser.external_id == external_id)
     )
     if user is not None:
+        if when.date() != user.last_seen_at.date():
+            record_active_day(db, user, when)
         if when > user.last_seen_at:
             user.last_seen_at = when
         return user
@@ -74,7 +107,29 @@ def get_or_create_user(db: Session, app: Application, external_id: str, when: da
         user = db.scalar(
             select(AppUser).where(AppUser.application_id == app.id, AppUser.external_id == external_id)
         )
+    else:
+        record_active_day(db, user, when)
     return user
+
+
+def record_active_day(db: Session, user: AppUser, when: datetime) -> None:
+    """Remember that ``user`` was active on ``when``'s day (once per user and day)."""
+    day = when.date()
+    exists = db.scalar(select(AppUserDay.id).where(AppUserDay.app_user_id == user.id, AppUserDay.day == day))
+    if exists is not None:
+        return
+    try:
+        with db.begin_nested():
+            db.add(
+                AppUserDay(
+                    workspace_id=user.workspace_id,
+                    application_id=user.application_id,
+                    app_user_id=user.id,
+                    day=day,
+                )
+            )
+    except IntegrityError:  # recorded by a concurrent request
+        pass
 
 
 _ADDR = re.compile(r"0x[0-9a-fA-F]+|\b\d+\b")

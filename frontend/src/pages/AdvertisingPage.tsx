@@ -1,3 +1,4 @@
+import { Link2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Assumptions } from '@/components/Assumptions'
 import { BarList } from '@/components/charts/BarList'
@@ -26,7 +27,12 @@ export default function AdvertisingPage() {
   const precise = (v: number) => formatMoney(v, currency, { precise: true })
 
   const header = (
-    <PageHeader title={t('ads.title')} description={t('ads.desc')} filters fetching={fetching && !loading} />
+    <PageHeader
+      title={t('ads.title')}
+      description={t('ads.desc')}
+      filters
+      fetching={fetching && !loading}
+    />
   )
   if (error && !data)
     return (
@@ -41,7 +47,10 @@ export default function AdvertisingPage() {
     return (
       <>
         {header}
-        <NoDataState what="advertising" />
+        <div className="space-y-4">
+          <NoDataState what="advertising" />
+          <LinksCallout />
+        </div>
       </>
     )
 
@@ -49,6 +58,7 @@ export default function AdvertisingPage() {
     <>
       {header}
       <div className="space-y-4">
+        <LinksCallout />
         <KpiGrid kpis={data?.kpis} currency={currency} period={data?.period} loading={loading} count={5} />
         <div className="grid gap-4 xl:grid-cols-3">
           <ChartCard
@@ -103,6 +113,31 @@ export default function AdvertisingPage() {
             showGranularity={false}
           />
         </div>
+        {data && (data.breakdowns.networks?.length ?? 0) > 1 && (
+          <Card>
+            <CardHeader title={t('ads.byNetwork')} />
+            <div className="pt-2">
+              <DataTable
+                caption={t('ads.byNetwork')}
+                rows={data.breakdowns.networks}
+                rowKey={(r) => r.key}
+                columns={[
+                  { key: 'name', header: t('ads.byNetwork'), cell: (r) => <span className="font-medium">{r.label}</span> },
+                  { key: 'imp', header: t('col.impressions'), align: 'right', hideBelow: 'sm', cell: (r) => count(Number(r.extra.impressions)) },
+                  {
+                    key: 'clk',
+                    header: t('col.clicks'),
+                    align: 'right',
+                    hideBelow: 'md',
+                    cell: (r) => (r.extra.clicks == null ? '—' : count(Number(r.extra.clicks))),
+                  },
+                  { key: 'ecpm', header: 'eCPM', align: 'right', cell: (r) => (r.extra.ecpm == null ? '—' : precise(Number(r.extra.ecpm))) },
+                  { key: 'val', header: t('series.earnings'), align: 'right', cell: (r) => <span className="font-medium">{money(r.value)}</span> },
+                ]}
+              />
+            </div>
+          </Card>
+        )}
         <Card>
           <CardHeader title={t('ads.perf')} />
           <div className="pt-2">
@@ -149,5 +184,20 @@ export default function AdvertisingPage() {
         {data && <Assumptions items={data.assumptions} />}
       </div>
     </>
+  )
+}
+
+function LinksCallout() {
+  const { t } = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/25 bg-accent/5 p-3.5 text-xs leading-relaxed text-muted">
+      <Link2 className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+      <p className="min-w-[200px] flex-1">
+        <span className="font-medium text-fg">{t('ads.linksTitle')}</span> {t('ads.linksBody')}
+      </p>
+      <Link to="/sources#links" className="font-medium text-accent hover:underline">
+        {t('ads.linksCta')} →
+      </Link>
+    </div>
   )
 }

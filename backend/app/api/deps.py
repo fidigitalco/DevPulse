@@ -1,12 +1,14 @@
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import COOKIE_NAME, resolve_session
+from app.config import get_settings
 from app.db import get_db
 from app.models import Application, AuthSession, User, Workspace, WorkspaceMember
 from app.periods import Granularity, Period, PeriodError, resolve_period
@@ -116,22 +118,53 @@ OwnerMembership = Annotated[Membership, Depends(require_owner)]
 class PeriodParams:
     def __init__(
         self,
-        preset: Annotated[str, Query(pattern="^(today|7d|30d|this_month|last_month|custom)$")] = "30d",
+        ws: WS,
+        preset: Annotated[
+            str, Query(pattern="^(today|7d|30d|this_month|last_month|1m|3m|6m|9m|12m|custom)$")
+        ] = "30d",
         start: date | None = None,
         end: date | None = None,
         granularity: Annotated[Granularity, Query()] = "day",
     ):
+        # "Today" is the workspace's reporting day; weeks start on its configured day.
         try:
-            self.period: Period = resolve_period(preset, start, end)
+            today = datetime.now(ZoneInfo(ws.timezone)).date()
+        except (ZoneInfoNotFoundError, ValueError):
+            today = None
+        week_start = 6 if ws.week_starts_on == "sunday" else 0
+        try:
+            p = resolve_period(preset, start, end, today)
         except PeriodError as e:
             raise HTTPException(422, str(e)) from e
+        p = _within_plan(ws, preset, p, today or date.today())
+        self.period: Period = replace(p, week_start=week_start)
         self.preset = preset
         self.granularity: Granularity = granularity
 
 
+def _within_plan(ws: Workspace, preset: str, p: Period, today: date) -> Period:
+    """The free plan shows a limited history. "This month" and "last month's worth" can start a day
+    earlier in a 31-day month: those are shortened; an older range is refused."""
+    from app.plans import history_start  # app.plans imports this module
+
+    first = history_start(ws, today)
+    if first is None or p.start >= first:
+        return p
+    if preset in ("this_month", "1m") and p.end >= first:
+        return replace(p, start=first)
+    days = get_settings().free_history_days
+    raise HTTPException(402, f"The free plan shows the last {days} days. Upgrade to Pro to see older data.")
+
+
 def build_scope(db: Session, ws: Workspace, app_id: int | None) -> Scope:
+    from app.plans import free_app_ids  # app.plans imports this module
+
     if app_id is not None:
         app = db.get(Application, app_id)
         if app is None or app.workspace_id != ws.id:
             raise HTTPException(404, "Application not found")
-    return make_scope(db, ws.id, ws.currency, app_id)
+    allowed = free_app_ids(db, ws)
+    if allowed is not None and app_id is not None and app_id not in allowed:
+        limit = get_settings().free_app_limit
+        raise HTTPException(402, f"The free plan shows {limit} applications. Upgrade to Pro to see the rest.")
+    return make_scope(db, ws.id, ws.currency, app_id, allowed)

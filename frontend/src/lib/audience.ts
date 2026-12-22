@@ -1,11 +1,46 @@
 import { useWorkspace } from '@/context/WorkspaceContext'
+import type { MessageKey } from '@/i18n/locales/en'
+import { REGION_NAMES } from '@/lib/regionNames'
 import type { BreakdownItem, ProFeature } from '@/lib/types'
 
-export const PRO_FEATURES: ProFeature[] = ['users', 'premium', 'sources', 'feedback', 'crashes', 'logs', 'push']
+export const PRO_FEATURES: ProFeature[] = [
+  'revenue',
+  'subscriptions',
+  'advertising',
+  'ad_spend',
+  'insights',
+  'reviews',
+  'channels',
+  'users',
+  'premium',
+  'sources',
+  'feedback',
+  'crashes',
+  'logs',
+  'push',
+]
+
+/** Name and description of each Pro module. */
+export const MODULE_TEXT: Record<ProFeature, { name: MessageKey; desc: MessageKey }> = {
+  revenue: { name: 'nav.revenue', desc: 'rev.desc' },
+  subscriptions: { name: 'nav.subscriptions', desc: 'subs.desc' },
+  advertising: { name: 'nav.advertising', desc: 'ads.desc' },
+  ad_spend: { name: 'nav.adSpend', desc: 'spend.desc' },
+  reviews: { name: 'nav.reviews', desc: 'reviews.desc' },
+  channels: { name: 'ch.title', desc: 'ch.desc' },
+  insights: { name: 'nav.insights', desc: 'ins.desc' },
+  users: { name: 'pro.module.users', desc: 'pro.desc.users' },
+  premium: { name: 'pro.module.premium', desc: 'pro.desc.premium' },
+  sources: { name: 'pro.module.sources', desc: 'pro.desc.sources' },
+  feedback: { name: 'pro.module.feedback', desc: 'pro.desc.feedback' },
+  crashes: { name: 'pro.module.crashes', desc: 'pro.desc.crashes' },
+  logs: { name: 'pro.module.logs', desc: 'pro.desc.logs' },
+  push: { name: 'pro.module.push', desc: 'pro.desc.push' },
+}
 
 export function useHasFeature(feature: ProFeature): boolean | undefined {
   const { settings } = useWorkspace()
-  return settings ? settings.plan.features.includes(feature) : undefined
+  return settings?.plan ? settings.plan.features.includes(feature) : undefined
 }
 
 /** Regional-indicator flag for a two-letter country code ('' when unknown). */
@@ -14,12 +49,86 @@ export function flag(code: string): string {
   return String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65))
 }
 
+const regionNames = new Map<string, Intl.DisplayNames | null>()
+
+/** Country name for an ISO 3166 code in the interface language (the code itself when unknown). */
 export function countryName(code: string, locale: string): string {
   if (!code) return ''
+  const cc = code.toUpperCase()
+  const lang = locale.split(/[-_]/)[0].toLowerCase()
+  const own = REGION_NAMES[lang]?.[cc]
+  if (own) return own
+  if (!regionNames.has(lang)) {
+    let dn: Intl.DisplayNames | null = null
+    try {
+      dn = new Intl.DisplayNames([lang], { type: 'region', fallback: 'code' })
+      // Browsers without data for the language silently answer in English.
+      if (dn.resolvedOptions().locale.split('-')[0] !== lang) dn = null
+    } catch {
+      dn = null
+    }
+    regionNames.set(lang, dn)
+  }
   try {
-    return new Intl.DisplayNames([locale], { type: 'region' }).of(code.toUpperCase()) ?? code
+    const name = regionNames.get(lang)?.of(cc)
+    if (name && name !== cc) return name
   } catch {
-    return code
+    return cc // not a valid region code
+  }
+  return englishName(cc)
+}
+
+let englishToCode: Map<string, string> | null = null
+
+/** ISO code for an English country name ("Egypt" → "EG"), or '' when the text is not one. */
+export function countryCodeFromName(name: string): string {
+  if (!englishToCode) {
+    englishToCode = new Map()
+    try {
+      const dn = new Intl.DisplayNames(['en'], { type: 'region' })
+      for (let a = 65; a <= 90; a++) {
+        for (let b = 65; b <= 90; b++) {
+          const cc = String.fromCharCode(a, b)
+          let n: string | undefined
+          try {
+            n = dn.of(cc)
+          } catch {
+            n = undefined
+          }
+          if (n && n !== cc) englishToCode.set(n.toLowerCase(), cc)
+        }
+      }
+    } catch {
+      /* no Intl region data: nothing to map */
+    }
+    // Common spellings apps send that differ from CLDR's.
+    for (const [n, cc] of [
+      ['usa', 'US'], ['united states of america', 'US'], ['uk', 'GB'], ['great britain', 'GB'],
+      ['england', 'GB'], ['russian federation', 'RU'], ['turkey', 'TR'], ['south korea', 'KR'],
+      ['korea, republic of', 'KR'], ['iran, islamic republic of', 'IR'], ['viet nam', 'VN'],
+      ['czech republic', 'CZ'], ['uae', 'AE'],
+    ] as const) {
+      if (!englishToCode.has(n)) englishToCode.set(n, cc)
+    }
+  }
+  return englishToCode.get(name.trim().toLowerCase()) ?? ''
+}
+
+/**
+ * Text an app sent, with an English country name ("Egypt", "United States") shown in the
+ * interface language; any other text is returned unchanged.
+ */
+export function localizeCountryText(text: string, locale: string): string {
+  if (!text || text.length > 60) return text
+  const cc = countryCodeFromName(text)
+  return cc ? countryName(cc, locale) : text
+}
+
+function englishName(cc: string): string {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) ?? cc
+  } catch {
+    return cc
   }
 }
 
@@ -30,9 +139,21 @@ export function platformLabel(p: string, unknown: string): string {
 }
 
 /** BarList rows from {key, count} pairs. */
-export function toBreakdown(rows: { key: string; value: number; label?: string }[]): BreakdownItem[] {
+/**
+ * Rows as bar-list items. Shares are of the sum of *all* rows, so they add up to 100%; with
+ * `limit`, rows past the first `limit` are folded into one `otherLabel` row instead of dropped.
+ */
+export function toBreakdown(
+  rows: { key: string; value: number; label?: string }[],
+  opts: { limit?: number; otherLabel?: string } = {},
+): BreakdownItem[] {
   const total = rows.reduce((s, r) => s + r.value, 0)
-  return rows.map((r) => ({
+  let shown = rows
+  if (opts.limit && rows.length > opts.limit) {
+    const rest = rows.slice(opts.limit - 1).reduce((s, r) => s + r.value, 0)
+    shown = [...rows.slice(0, opts.limit - 1), { key: '__other__', value: rest, label: opts.otherLabel ?? '…' }]
+  }
+  return shown.map((r) => ({
     key: r.key || '—',
     label: r.label ?? (r.key || '—'),
     value: r.value,

@@ -35,7 +35,7 @@ export function InsightCard({ insight, compact = false }: { insight: Insight; co
           </h3>
           {insight.metric_value && (
             <span className="shrink-0 text-end">
-              <span className="block text-[13px] font-semibold tabular text-fg">{insight.metric_value}</span>
+              <span className="block text-[13px] font-semibold tabular text-fg">{text.metricValue ?? insight.metric_value}</span>
               {!compact && <span className="block text-2xs text-subtle">{text.metricLabel}</span>}
             </span>
           )}

@@ -11,6 +11,28 @@ docker compose up -d --build
 
 Open `http://<server>:8000`. Data (SQLite) is stored in the `devpulse-data` volume and survives restarts and redeploys.
 
+## A plain server with HTTPS (no Coolify)
+
+On any Linux VPS with Docker (`curl -fsSL https://get.docker.com | sh`) and ports 80 and 443 open:
+
+```bash
+git clone https://github.com/fidigitalco/Indie-developer-analityc- devpulse
+cd devpulse
+./deploy/setup.sh
+```
+
+The script asks for a domain and an e-mail, writes `.env` (with a generated `DEVPULSE_SECRET_KEY`,
+`COOKIE_SECURE=true`, `DOCS_ENABLED=false`), checks DNS and starts DevPulse behind
+[Caddy](https://caddyserver.com), which obtains and renews the Let's Encrypt certificate itself
+(`docker-compose.https.yml`, `deploy/Caddyfile`). Port 8000 is then no longer published.
+
+- **No domain?** Press Enter at the domain prompt. The site gets a free address such as
+  `https://203-0-113-7.sslip.io`, which resolves to the server's IP, with a real certificate. You can
+  switch to your own domain later: change `DOMAIN` in `.env` and run the compose command again.
+- **With a domain:** create an A record pointing at the server's IP before running the script.
+- Updates: `git pull && docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build`.
+- Back up `.env`: it holds the key that decrypts the stored provider credentials.
+
 ## PostgreSQL
 
 SQLite on the data volume is fine for one person. For more users, or to use your host's managed
@@ -56,13 +78,23 @@ stored credentials (unless you set `DEVPULSE_SECRET_KEY`).
 | `SECRET_KEY_FILE` | `/data/secret.key` | Used only when `DEVPULSE_SECRET_KEY` is empty. Lives on the data volume. |
 | `SCHEDULER_ENABLED` | `true` | Daily sync, exchange rates, alerts and digest inside the container. Keep a single replica/worker. |
 | `SYNC_INTERVAL_HOURS` | `24` | How often each live integration is synced. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS`, `SMTP_SSL` | empty | Optional e-mail delivery. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS`, `SMTP_SSL` | empty | E-mail: alerts, digest and, with `PUBLIC_URL`, password reset and email confirmation. Set these for a public service: without them a forgotten password needs `python -m app.cli reset-password <email>`. |
 | `INSIGHTS_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | `rules` | Set `anthropic` and a key for AI insights (paid API). |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | empty | "Sign in with Google" for AdMob and Google Ads. Redirect URIs: `<PUBLIC_URL>/api/integrations/admob/oauth/callback` and `…/google_ads/oauth/callback`. |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | empty | Developer token shared by all workspaces; Google has to approve it for Basic access. |
+| `TELEGRAM_BOT_TOKEN` | empty | One Telegram bot for daily reports of every workspace. |
+| `FREE_APP_LIMIT`, `FREE_HISTORY_DAYS` | `2`, `30` | Limits of the free plan, enforced by the API. |
 | `DEFAULT_PLAN` | `free` | `pro` unlocks every module for every workspace (self-hosting). Otherwise `python -m app.cli plan pro --workspace <id>`. |
-| `BILLING_STRIPE_SECRET_KEY`, `BILLING_STRIPE_PRICE_ID`, `BILLING_STRIPE_WEBHOOK_SECRET`, `PUBLIC_URL` | empty | Optional Stripe Checkout for the Pro plan; webhook at `/api/billing/webhook`. |
+| `BILLING_STRIPE_SECRET_KEY`, `BILLING_STRIPE_PRICE_ID`, `BILLING_STRIPE_WEBHOOK_SECRET`, `PUBLIC_URL` | empty | Optional Stripe Checkout for the Pro plan; webhook at `/api/billing/webhook` (events `checkout.session.completed` and `customer.subscription.*`). |
+| `BILLING_STRIPE_PRICE_ID_YEARLY` | empty | Optional yearly price; adds the monthly/yearly switch on the payment page. |
+| `PRO_PRICE_MONTHLY`, `PRO_PRICE_YEARLY`, `PRO_PRICE_CURRENCY` | `900`, `7900`, `USD` | Prices in minor units (900 = 9.00), shown on the payment page only until Stripe is connected. After that the amounts come from Stripe. |
 | `LOG_RETENTION_DAYS`, `EVENT_RETENTION_DAYS`, `CRASH_RETENTION_DAYS` | `30`, `180`, `90` | How long SDK logs, events and crashes are kept. |
 
 The full list with comments is in `backend/.env.example`.
+
+The web app reads one optional build-time variable: `VITE_TELEGRAM_BOT_USERNAME` (the support bot's username,
+without "@"). Pass it as a build argument (`--build-arg VITE_TELEGRAM_BOT_USERNAME=...`) to show a "Telegram support"
+button in Settings → Account; empty = the button is hidden. See `frontend/.env.example`.
 
 ## Before exposing it publicly
 

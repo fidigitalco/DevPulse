@@ -20,3 +20,10 @@ frontend/.env.local
 .DS_Store
 .idea/
 .vscode/
+
+# Server settings for docker compose (secrets)
+/.env
+*.p8
+*.jks
+*.keystore
+.env

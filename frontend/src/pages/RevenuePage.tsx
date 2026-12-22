@@ -4,7 +4,7 @@ import { Assumptions } from '@/components/Assumptions'
 import { BarList } from '@/components/charts/BarList'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { KpiGrid } from '@/components/charts/KpiCard'
-import { SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
+import { activeSources, SOURCE_LABEL, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
 import type { SeriesDef } from '@/components/charts/TrendChart'
 import { Waterfall } from '@/components/charts/Waterfall'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -36,7 +36,7 @@ export default function RevenuePage() {
     { key: 'commissions', label: t('series.commissions'), slot: 1 },
     { key: 'refunds', label: t('series.refunds'), slot: 2 },
   ]
-  const BY_SOURCE: SeriesDef[] = SOURCE_ORDER.map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
+  const BY_SOURCE: SeriesDef[] = activeSources(data?.breakdowns.sources).map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
 
   const header = (
     <PageHeader title={t('rev.title')} description={t('rev.desc')} filters fetching={fetching && !loading} />

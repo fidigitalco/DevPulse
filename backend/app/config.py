@@ -47,7 +47,44 @@ class Settings(BaseSettings):
     billing_stripe_secret_key: str = ""
     billing_stripe_price_id: str = ""
     billing_stripe_webhook_secret: str = ""
-    public_url: str = ""  # e.g. https://devpulse.example.com, for checkout return links
+    billing_stripe_price_id_yearly: str = ""  # optional second price, billed once a year
+    # Shown on the payment page until Stripe is connected (then Stripe's own prices are shown).
+    # In minor units (900 = 9.00); 0 hides the price.
+    pro_price_monthly: int = 900
+    pro_price_yearly: int = 7900
+    pro_price_currency: str = "USD"
+    # e.g. https://devpulse.example.com, for checkout return links and the links in e-mails. Password
+    # reset and address verification need it: a link is never built from the request's own Host header.
+    public_url: str = ""
+    # What the free plan includes.
+    free_app_limit: int = 2
+    free_history_days: int = 30
+
+    # --- "Sign in with Google" for AdMob (optional). An OAuth client ("Web application") from a Google
+    # Cloud project with the AdMob API enabled. Its authorised redirect URI must be
+    # <PUBLIC_URL>/api/integrations/admob/oauth/callback (and .../google_ads/... for Google Ads, with the
+    # Google Ads API enabled too). Without it, users paste their own OAuth client.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.google_oauth_client_id and self.google_oauth_client_secret)
+
+    # --- Google Ads (optional): the developer token of your Google Ads manager account. With it (and the
+    # OAuth client above) users sign in with Google; without it each user pastes their own token.
+    google_ads_developer_token: str = ""
+
+    # --- Telegram (optional): a bot that every workspace can use. Without it users paste their own
+    # bot token from @BotFather.
+    telegram_bot_token: str = ""
+
+    # --- super admin: e-mail addresses (comma-separated) that see every account under /admin.
+    superadmin_emails: str = ""
+
+    @property
+    def superadmin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.superadmin_emails.split(",") if e.strip()}
 
     # --- SDK data retention (days); the scheduler deletes older rows.
     log_retention_days: int = 30
@@ -57,6 +94,11 @@ class Settings(BaseSettings):
     @property
     def billing_configured(self) -> bool:
         return bool(self.billing_stripe_secret_key and self.billing_stripe_price_id)
+
+    @property
+    def email_links_configured(self) -> bool:
+        """Links in e-mails (password reset, verification) can be sent."""
+        return self.smtp_configured and bool(self.public_url)
 
     @property
     def smtp_configured(self) -> bool:

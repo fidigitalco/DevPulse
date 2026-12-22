@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -33,17 +34,34 @@ interface Props {
   kind: ChartKind
   granularity: Granularity
   format: (v: number) => string
-  formatAxis: (v: number) => string
+  /** Tick label; `max` is the largest absolute value plotted, to pick one precision for all ticks. */
+  formatAxis: (v: number, max: number) => string
   height?: number
   ariaLabel: string
 }
 
 export function TrendChart({ data, series, kind, granularity, format, formatAxis, height = 260, ariaLabel }: Props) {
   const theme = useChartTheme()
-  const rtl = useT().lang.dir === 'rtl'
+  const { t, lang } = useT()
+  const rtl = lang.dir === 'rtl'
   const gid = useId().replace(/:/g, '')
   const rows = data.map((p) => ({ bucket: p.bucket, ...p.values }))
   const color = (s: SeriesDef) => theme.series[s.slot % theme.series.length]
+  const axis = axisScale(data, series)
+  // Leading buckets before the first synced day: a labelled gap, not a run of zeros.
+  const unknown = data.filter((p) => series.every((s) => p.values[s.key] === null))
+  const gap =
+    unknown.length > 0 && unknown.length < data.length && unknown[0] === data[0] ? (
+      <ReferenceArea
+        x1={unknown[0].bucket}
+        x2={unknown[unknown.length - 1].bucket}
+        fill={theme.grid}
+        fillOpacity={0.35}
+        stroke="none"
+        ifOverflow="extendDomain"
+        label={{ value: t('chart.noData'), position: 'center', fill: theme.axis, fontSize: 11 }}
+      />
+    ) : null
 
   const common = {
     data: rows,
@@ -64,13 +82,15 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
   )
   const y = (
     <YAxis
-      tickFormatter={formatAxis}
+      tickFormatter={(v: number) => formatAxis(v, axis.max)}
       orientation={rtl ? 'right' : 'left'}
       tick={{ fill: theme.axis, fontSize: 11 }}
       tickLine={false}
       axisLine={false}
       width={56}
       tickCount={5}
+      allowDecimals={!axis.integer}
+      {...(axis.max === 0 ? { domain: [0, 1], ticks: [0] } : {})}
     />
   )
   const tooltip = (
@@ -94,6 +114,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
           ))}
         </defs>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
@@ -116,6 +137,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
     chart = (
       <LineChart {...common}>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
@@ -139,6 +161,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
     chart = (
       <BarChart {...common} barCategoryGap={rows.length > 40 ? 1 : '22%'}>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
@@ -168,6 +191,24 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
       </ResponsiveContainer>
     </div>
   )
+}
+
+/**
+ * Counts and money (minor units) are whole numbers: no fractional ticks, which would round to
+ * duplicate labels ("0, 1, 1, 2, 2"). An all-zero chart gets a flat 0 axis instead of 0–4.
+ */
+function axisScale(data: SeriesPoint[], series: { key: string }[]) {
+  let max = 0
+  let integer = true
+  for (const p of data) {
+    for (const s of series) {
+      const v = Number(p.values[s.key] ?? 0)
+      if (!Number.isFinite(v)) continue
+      max = Math.max(max, Math.abs(v))
+      if (!Number.isInteger(v)) integer = false
+    }
+  }
+  return { max, integer }
 }
 
 export function Legend({ series }: { series: SeriesDef[] }) {

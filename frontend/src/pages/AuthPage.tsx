@@ -54,7 +54,9 @@ export default function AuthPage({ mode }: { mode: Mode }) {
     <main className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex justify-center">
-          <Logo />
+          <Link to="/" aria-label="DevPulse">
+            <Logo />
+          </Link>
         </div>
         <div className="rounded-lg border border-border bg-surface p-6 shadow-sm">
           <h1 className="text-[15px] font-semibold text-fg">{t(isRegister ? 'auth.registerTitle' : 'auth.signInTitle')}</h1>
@@ -102,6 +104,14 @@ export default function AuthPage({ mode }: { mode: Mode }) {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </Field>
+
+            {!isRegister && (
+              <p className="-mt-2 text-end text-xs">
+                <Link className="text-accent hover:underline" to="/forgot-password">
+                  {t('auth.forgot')}
+                </Link>
+              </p>
+            )}
 
             {(error || startupError) && (
               <p role="alert" className="rounded-md border border-neg/30 bg-neg/10 px-3 py-2 text-xs text-neg">

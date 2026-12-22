@@ -10,7 +10,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -64,6 +64,14 @@ def resolve_session(db: Session, token: str, now: datetime | None = None) -> tup
         sess.last_used_at = now
         db.commit()
     return sess, user
+
+
+def revoke_user_sessions(db: Session, user: User, keep: AuthSession | None = None) -> None:
+    """Sign the user out everywhere (except ``keep``). The caller must commit."""
+    stmt = update(AuthSession).where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+    if keep is not None:
+        stmt = stmt.where(AuthSession.id != keep.id)
+    db.execute(stmt.values(revoked_at=datetime.now()))
 
 
 def revoke_session(db: Session, sess: AuthSession, now: datetime | None = None) -> None:

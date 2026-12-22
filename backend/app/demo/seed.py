@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.demo.audience import seed_demo_audience
 from app.demo.generator import generate_app
+from app.demo.growth import refresh_demo_growth
 from app.demo.profiles import DEMO_APPS
 from app.models import (
     AdMetric,
@@ -91,6 +92,8 @@ def refresh_demo_metrics(db: Session, ws: Workspace, today: date | None = None) 
         if integration.status in ("demo", "connected") and stats.received:
             record_sync_run(db, integration, stats, started, is_demo=True)
 
+    live = frozenset(p for p, i in integrations.items() if i.status in ("connected", "error"))
+    refresh_demo_growth(db, ws, today, live)
     _seed_notifications(db, ws, integrations)
     seed_demo_audience(db, ws, datetime.combine(today, datetime.now().time()))
     ws.demo_refreshed_on = today

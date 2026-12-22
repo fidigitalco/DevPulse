@@ -5,10 +5,11 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { BarList } from '@/components/charts/BarList'
 import { ChartCard } from '@/components/charts/ChartCard'
 import { KpiGrid } from '@/components/charts/KpiCard'
-import { SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
+import { activeSources, SOURCE_LABEL, SOURCE_ORDER, SOURCE_SLOT, useChartTheme } from '@/components/charts/theme'
 import type { SeriesDef } from '@/components/charts/TrendChart'
 import { Waterfall } from '@/components/charts/Waterfall'
 import { InsightCard } from '@/components/InsightCard'
+import { UpgradeButton } from '@/components/audience/ProGate'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { NoDataState } from '@/components/NoDataState'
 import { AppIcon } from '@/components/ui/AppIcon'
@@ -19,7 +20,9 @@ import { ChangeCell, DataTable } from '@/components/ui/Table'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useAnalytics, useMoneyFormatters } from '@/hooks/useAnalytics'
 import { useT } from '@/i18n/I18nProvider'
+import { OnboardingChecklist } from '@/onboarding/OnboardingChecklist'
 import { api } from '@/lib/api'
+import { useHasFeature } from '@/lib/audience'
 import { formatNumber, formatPercent, formatRange } from '@/lib/format'
 import type { BreakdownItem } from '@/lib/types'
 
@@ -30,20 +33,24 @@ export default function DashboardPage() {
   const theme = useChartTheme()
   const [mode, setMode] = useState<'total' | 'source'>('total')
   const { t, tx, lang } = useT()
-  const insights = useAnalytics((q) => api.insights({ ...q, lang: lang.code }))
+  const hasInsights = useHasFeature('insights')
+  const insights = useAnalytics((q) => (hasInsights ? api.insights({ ...q, lang: lang.code }) : Promise.resolve(undefined)), { refetchOn: hasInsights })
   const TOTAL_SERIES: SeriesDef[] = [
     { key: 'gross', label: t('series.gross'), slot: 0 },
     { key: 'net', label: t('series.net'), slot: 1 },
   ]
-  const SOURCE_SERIES: SeriesDef[] = SOURCE_ORDER.map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
+  const SOURCE_SERIES: SeriesDef[] = activeSources(data?.breakdowns.sources).map((k) => ({ key: k, label: tx(`source.${k}`, SOURCE_LABEL[k]), slot: SOURCE_SLOT[k] }))
 
   const header = (
-    <PageHeader
-      title={t('dash.title')}
-      description={data ? t('dash.descPeriod', { range: formatRange(data.period.start, data.period.end) }) : t('dash.desc')}
-      filters
-      fetching={fetching && !loading}
-    />
+    <>
+      <PageHeader
+        title={t('dash.title')}
+        description={data ? t('dash.descPeriod', { range: formatRange(data.period.start, data.period.end) }) : t('dash.desc')}
+        filters
+        fetching={fetching && !loading}
+      />
+      <OnboardingChecklist />
+    </>
   )
 
   if (error && !data) {
@@ -84,7 +91,7 @@ export default function DashboardPage() {
             format={money}
             formatAxis={moneyAxis}
             loading={loading}
-            height={280}
+            height={(data?.breakdowns.waterfall.length ?? 0) > 4 ? 390 : 280}
             actions={
               <Segmented
                 label={t('dash.mode')}
@@ -139,7 +146,12 @@ export default function DashboardPage() {
             }
           />
           <div className="grid gap-3 p-4 md:grid-cols-3">
-            {insights.loading ? (
+            {!hasInsights ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 md:col-span-3">
+                <p className="text-[13px] text-muted">{t('pro.lockedTitle', { module: t('nav.insights') })}</p>
+                <UpgradeButton />
+              </div>
+            ) : insights.loading ? (
               [0, 1, 2].map((i) => <Skeleton key={i} className="h-20" />)
             ) : insights.error ? (
               <p className="text-xs text-neg md:col-span-3">{insights.error.message}</p>
@@ -168,7 +180,7 @@ function SkeletonList() {
   )
 }
 
-function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; format: (v: number) => string; axis: (v: number) => string }) {
+function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; format: (v: number) => string; axis: (v: number, max: number) => string }) {
   const theme = useChartTheme()
   const { t, tx, lang } = useT()
   const rtl = lang.dir === 'rtl'
@@ -176,6 +188,7 @@ function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; f
     .filter((i): i is BreakdownItem => !!i)
     .map((i) => ({ name: tx(`source.${i.key}`, i.label), current: i.value, previous: i.previous ?? 0 }))
   if (!rows.length) return <p className="py-10 text-center text-xs text-subtle">{t('dash.noPlatform')}</p>
+  const max = Math.max(0, ...rows.map((r) => Math.max(Math.abs(r.current), Math.abs(r.previous))))
   return (
     <>
       <ul className="mb-2 flex gap-4 px-2 text-xs text-muted">
@@ -191,7 +204,7 @@ function PlatformComparison({ items, format, axis }: { items: BreakdownItem[]; f
           <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2} barCategoryGap="28%">
             <CartesianGrid vertical={false} stroke={theme.grid} />
             <XAxis dataKey="name" reversed={rtl} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={{ stroke: theme.grid }} />
-            <YAxis tickFormatter={axis} orientation={rtl ? 'right' : 'left'} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
+            <YAxis tickFormatter={(v: number) => axis(v, max)} allowDecimals={false} orientation={rtl ? 'right' : 'left'} tick={{ fill: theme.axis, fontSize: 11 }} tickLine={false} axisLine={false} width={56} />
             <Tooltip
               cursor={{ fill: theme.grid, opacity: 0.6 }}
               isAnimationActive={false}

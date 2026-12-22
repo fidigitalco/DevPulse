@@ -1,5 +1,6 @@
 import { clsx } from 'clsx'
 import type { ReactNode } from 'react'
+import { formatChange } from '@/lib/format'
 
 export interface Column<T> {
   key: string
@@ -8,10 +9,10 @@ export interface Column<T> {
   align?: 'left' | 'right'
   className?: string
   /** Hide on narrow screens. */
-  hideBelow?: 'sm' | 'md' | 'lg'
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 }
 
-const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell' }
+const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell', '2xl': 'hidden 2xl:table-cell' }
 
 export function DataTable<T>({
   columns,
@@ -20,6 +21,7 @@ export function DataTable<T>({
   caption,
   onRowClick,
   footer,
+  dense = false,
 }: {
   columns: Column<T>[]
   rows: T[]
@@ -27,6 +29,8 @@ export function DataTable<T>({
   caption: string
   onRowClick?: (row: T) => void
   footer?: ReactNode
+  /** Tighter cell padding for tables with many columns. */
+  dense?: boolean
 }) {
   return (
     <div className="scrollbar-thin relative overflow-x-auto">
@@ -39,7 +43,9 @@ export function DataTable<T>({
                 key={c.key}
                 scope="col"
                 className={clsx(
-                  'whitespace-nowrap px-4 py-2 font-medium',
+                  'py-2 font-medium',
+                  // Dense tables let long headers wrap rather than widen the column.
+                  dense ? 'px-2.5 first:ps-4 last:pe-4' : 'whitespace-nowrap px-4',
                   c.align === 'right' ? 'text-end' : 'text-start',
                   c.hideBelow && hide[c.hideBelow],
                 )}
@@ -60,7 +66,8 @@ export function DataTable<T>({
                 <td
                   key={c.key}
                   className={clsx(
-                    'whitespace-nowrap px-4 py-2.5',
+                    'whitespace-nowrap py-2.5',
+                    dense ? 'px-2.5 first:ps-4 last:pe-4' : 'px-4',
                     c.align === 'right' ? 'text-end tabular' : 'text-start',
                     c.hideBelow && hide[c.hideBelow],
                     c.className,
@@ -82,9 +89,6 @@ export function ChangeCell({ value, invert = false }: { value: number | null; in
   if (value === null || !Number.isFinite(value)) return <span className="text-subtle">—</span>
   const good = invert ? value < 0 : value >= 0
   return (
-    <span className={good ? 'text-pos' : 'text-neg'}>
-      {value > 0 ? '+' : value < 0 ? '−' : ''}
-      {Math.abs(value * 100).toFixed(1)}%
-    </span>
+    <span className={good ? 'text-pos' : 'text-neg'}>{formatChange(value)}</span>
   )
 }
