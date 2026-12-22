@@ -16,7 +16,7 @@ from app.models import (
     SubscriptionSnapshot,
 )
 from app.periods import Period
-from app.plans import free_app_id
+from app.plans import free_app_ids
 from app.repositories.metrics import Scope, active_providers, demo_providers
 from app.schemas import ApplicationCreate, ApplicationOut, ApplicationUpdate
 from app.services.analytics import load_revenue, load_subscriptions
@@ -141,7 +141,7 @@ def _to_out(
     seen: dict[int, set[str]] | None = None,
     sdk: set[int] | None = None,
     live: dict[int, set[str]] | None = None,
-    free_app: int | None = None,
+    free_apps: frozenset[int] | None = None,
 ) -> ApplicationOut:
     if app.demo_profile:
         used = {STORE_PROVIDER[s] for s in app.demo_profile.get("stores", {})}
@@ -150,9 +150,9 @@ def _to_out(
         if live is None:
             live = _live_statuses(db, ws.id, app.id)
         status = _live_status(live.get(app.id, set()))
-    if free_app is None:
-        free_app = free_app_id(db, ws)
-    locked = free_app is not None and app.id != free_app
+    if free_apps is None:
+        free_apps = free_app_ids(db, ws)
+    locked = free_apps is not None and app.id not in free_apps
     p = Period(date.today() - timedelta(days=29), date.today())
     scope = Scope(
         workspace_id=ws.id, providers=providers, app_id=app.id, currency=ws.currency, demo_providers=demo
@@ -206,8 +206,8 @@ def list_applications(db: DB, ws: WS):
     seen = _seen_platforms(db, ws.id)
     sdk = _sdk_apps(db, ws.id)
     live = _live_statuses(db, ws.id)
-    free_app = free_app_id(db, ws)
-    return [_to_out(db, ws, a, providers, demo, users, seen, sdk, live, free_app) for a in apps]
+    free_apps = free_app_ids(db, ws)
+    return [_to_out(db, ws, a, providers, demo, users, seen, sdk, live, free_apps) for a in apps]
 
 
 @router.post("", response_model=ApplicationOut, status_code=201)

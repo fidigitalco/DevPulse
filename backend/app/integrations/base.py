@@ -10,7 +10,8 @@ store anything themselves. Credentials never reach the frontend.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Literal
 
 import httpx
@@ -18,7 +19,7 @@ import httpx
 if TYPE_CHECKING:
     from app.currency import Converter
 
-Capability = Literal["revenue", "subscriptions", "advertising", "app_analytics"]
+Capability = Literal["revenue", "subscriptions", "advertising", "app_analytics", "ad_spend", "reviews"]
 
 
 class LiveIntegrationUnavailable(NotImplementedError):
@@ -74,6 +75,43 @@ class NormalizedAdDay:
     clicks: int
     earnings_minor: int
     currency: str
+    # Mediation platforms (AppLovin MAX, LevelPlay): the network that paid. AdMob's share is left out
+    # when AdMob itself is connected, because AdMob reports the same money.
+    network: str = ""
+
+
+@dataclass(frozen=True)
+class NormalizedSpendDay:
+    campaign_ref: str
+    day: date
+    spend_minor: int
+    currency: str
+    impressions: int = 0
+    clicks: int = 0
+    installs: int = 0
+
+
+@dataclass(frozen=True)
+class CampaignInfo:
+    name: str
+    # Store id of the promoted app: Apple ID or package name.
+    store_ref: str | None = None
+
+
+@dataclass(frozen=True)
+class NormalizedReview:
+    application_ref: str
+    external_id: str
+    rating: int
+    reviewed_at: datetime
+    title: str = ""
+    body: str = ""
+    author: str = ""
+    territory: str = ""
+    language: str = ""
+    app_version: str = ""
+    reply: str | None = None
+    replied_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +142,9 @@ class FetchResult:
     subscriptions: list[NormalizedSubscriptionDay] = field(default_factory=list)
     ads: list[NormalizedAdDay] = field(default_factory=list)
     analytics: list[NormalizedAnalyticsDay] = field(default_factory=list)
+    spend: list[NormalizedSpendDay] = field(default_factory=list)
+    campaigns: dict[str, CampaignInfo] = field(default_factory=dict)  # campaign_ref -> name, app
+    reviews: list[NormalizedReview] = field(default_factory=list)
     # application_ref -> how to name / match the application in DevPulse
     apps: dict[str, AppInfo] = field(default_factory=dict)
     # Provisional revenue to delete before inserting: (transaction_ref prefix, first day, last day).
@@ -127,6 +168,8 @@ class ProviderAdapter(ABC):
     live_supported: bool = True
     # Days the first sync loads when more than the default (``initial_backfill_days``) is cheap.
     initial_backfill_days: int | None = None
+    # Whether the demo workspace has sample data for this provider.
+    demo_supported: bool = True
 
     def clean_credentials(self, credentials: dict[str, str]) -> dict[str, str]:
         """Keep known fields, strip whitespace, require non-optional ones."""
@@ -157,6 +200,23 @@ class ProviderAdapter(ABC):
         Subscription days may contain several rows for the same (application_ref, day) in different
         currencies; the sync service merges them.
         """
+
+    def reply_to_review(
+        self, credentials: dict[str, str], http: httpx.Client, store_ref: str, review_id: str, text: str
+    ) -> None:
+        """Publish the developer's answer to a store review ("reviews" capability)."""
+        raise LiveIntegrationUnavailable(f"{self.display_name} reviews cannot be answered here.")
+
+
+def to_minor(amount: float | str | None, currency: str) -> int:
+    """A provider's decimal amount in the currency's minor units (cents; yen have none)."""
+    from app.currency import minor_unit
+
+    try:
+        value = Decimal(str(amount if amount not in (None, "") else 0))
+    except InvalidOperation:
+        return 0
+    return int((value * 10 ** minor_unit(currency)).to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def raise_for_provider(resp: httpx.Response, name: str) -> None:

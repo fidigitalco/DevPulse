@@ -39,6 +39,8 @@ def plan_out(ws: Workspace) -> dict:
         "billing_configured": cfg.billing_configured,
         "managed_by_server": cfg.default_plan == "pro",
         "has_subscription": bool(ws.stripe_subscription_id),
+        "free_app_limit": cfg.free_app_limit,
+        "free_history_days": cfg.free_history_days,
     }
 
 

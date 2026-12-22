@@ -17,6 +17,7 @@ import re
 import threading
 from collections import defaultdict
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import httpx
@@ -29,7 +30,9 @@ from app.currency import Converter
 from app.integrations import REGISTRY, make_http_client
 from app.integrations.base import AppInfo, FetchResult, InvalidCredentials, ProviderError
 from app.models import (
+    AdCampaign,
     AdMetric,
+    AdSpend,
     Application,
     AppLink,
     AppUser,
@@ -39,6 +42,7 @@ from app.models import (
     IntegrationCredential,
     Notification,
     RevenueRecord,
+    StoreReview,
     SubscriptionSnapshot,
     SyncRun,
 )
@@ -63,7 +67,13 @@ PROVIDER_PLATFORMS = {
     "google_play_console": ("android",),
     "admob": ("ios", "android"),
     "stripe": ("web",),
+    "paddle": ("web",),
+    "lemon_squeezy": ("web",),
+    "applovin_max": ("ios", "android"),
+    "levelplay": ("ios", "android"),
 }
+WEB_PROVIDERS = ("stripe", "paddle", "lemon_squeezy")
+MEDIATION = ("applovin_max", "levelplay")
 PALETTE = ["#10b981", "#6366f1", "#f59e0b", "#ec4899", "#0ea5e9", "#8b5cf6", "#ef4444", "#14b8a6"]
 
 
@@ -93,7 +103,7 @@ def load_credentials(integration: Integration) -> dict[str, str]:
 
 def purge_demo_data(db: Session, workspace_id: int, provider: str) -> None:
     """A live connection replaces the provider's demo records."""
-    for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics):
+    for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics, AdCampaign, StoreReview):
         db.execute(
             delete(model).where(
                 model.workspace_id == workspace_id, model.provider == provider, model.is_demo.is_(True)
@@ -118,6 +128,7 @@ def connect(
             http.close()
     store_credentials(db, integration, creds)
     purge_demo_data(db, integration.workspace_id, integration.provider)
+    _reread_mediation(db, integration)
     integration.status = "connected"
     integration.last_error = None
     integration.last_synced_at = None
@@ -128,8 +139,36 @@ def disconnect(db: Session, integration: Integration) -> None:
     if integration.credential is not None:
         db.delete(integration.credential)
         integration.credential = None
+        _reread_mediation(db, integration)
     integration.status = "not_connected"
     integration.last_error = None
+
+
+def _admob_is_live(db: Session, workspace_id: int) -> bool:
+    return bool(
+        db.scalar(
+            select(Integration.id).where(
+                Integration.workspace_id == workspace_id,
+                Integration.provider == "admob",
+                Integration.status.in_(("connected", "error")),
+            )
+        )
+    )
+
+
+def _reread_mediation(db: Session, integration: Integration) -> None:
+    """Whether AppLovin MAX and LevelPlay count AdMob's money depends on AdMob being connected, so
+    connecting or disconnecting it makes them read their whole window again."""
+    if integration.provider == "admob":
+        db.execute(
+            update(Integration)
+            .where(
+                Integration.workspace_id == integration.workspace_id,
+                Integration.provider.in_(MEDIATION),
+                Integration.status.in_(("connected", "error")),
+            )
+            .values(backfill_requested=True, last_synced_at=None)
+        )
 
 
 # ------------------------------------------------------------------- app links
@@ -191,16 +230,16 @@ def _stray_web(db: Session, app: Application, provider: str) -> bool:
     before it reported one), and the store platforms were added next to it later. It is stray
     when the app was made by a store sync (or looks untouched), nothing web feeds it (no Stripe
     link, no web SDK users) and the reporting provider is not a web one."""
-    if provider == "stripe" or "web" not in (app.platforms or []):
+    if provider in WEB_PROVIDERS or "web" not in (app.platforms or []):
         return False
     if not {"ios", "android"} & set(app.platforms or []):
         return False
-    if app.created_by == "stripe" or (app.created_by is None and app.category != "Uncategorized"):
+    if app.created_by in WEB_PROVIDERS or (app.created_by is None and app.category != "Uncategorized"):
         return False
     stripe_link = db.scalar(
         select(AppLink.id)
         .join(Integration, Integration.id == AppLink.integration_id)
-        .where(AppLink.application_id == app.id, Integration.provider == "stripe")
+        .where(AppLink.application_id == app.id, Integration.provider.in_(WEB_PROVIDERS))
         .limit(1)
     )
     if stripe_link is not None:
@@ -328,7 +367,7 @@ def move_link(db: Session, integration: Integration, link: AppLink, target_id: i
         )
     )
     if others is None:
-        for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics):
+        for model in (RevenueRecord, SubscriptionSnapshot, AdMetric, DailyAnalytics, StoreReview):
             db.execute(
                 update(model)
                 .where(model.application_id == old, model.provider == integration.provider)
@@ -439,6 +478,118 @@ def _apply_sdk_renewals(db: Session, result: FetchResult, app_of) -> None:
     apply_sdk_renewals(result, expiries)
 
 
+def write_spend(db: Session, integration: Integration, result: FetchResult) -> int:
+    """Store campaigns and what they cost. A campaign is linked to the application whose store id it
+    promotes; when none matches it stays unassigned (no application is created for an ad account)
+    until the user picks one or the app appears."""
+    C = AdCampaign
+    known = {
+        c.external_id: c
+        for c in db.scalars(
+            select(C).where(C.workspace_id == integration.workspace_id, C.provider == integration.provider)
+        )
+    }
+    spent = {s.campaign_ref for s in result.spend}
+    for ref, info in result.campaigns.items():
+        row = known.get(ref)
+        if row is None:
+            if ref not in spent:
+                continue  # never ran in this window: nothing to show
+            row = known[ref] = C(
+                workspace_id=integration.workspace_id,
+                provider=integration.provider,
+                channel=REGISTRY[integration.provider].display_name,
+                external_id=ref,
+                name=info.name[:200],
+                is_demo=False,
+            )
+            db.add(row)
+        row.name = info.name[:200]
+        row.store_ref = info.store_ref or row.store_ref
+    apps_by_store: dict[str, int | None] = {}
+    for row in known.values():  # also the ones without news: their app may have been added since
+        if row.store_ref and not row.assigned_by_user:
+            if row.store_ref not in apps_by_store:
+                app = find_app_by_store_id(db, integration.workspace_id, row.store_ref)
+                apps_by_store[row.store_ref] = app.id if app else None
+            row.application_id = apps_by_store[row.store_ref] or row.application_id
+    db.flush()
+    days: dict[tuple[int, date], dict] = {}
+    for s in result.spend:
+        key = (known[s.campaign_ref].id, s.day)
+        row = days.setdefault(
+            key,
+            dict(
+                workspace_id=integration.workspace_id,
+                campaign_id=key[0],
+                day=s.day,
+                spend_minor=0,
+                currency=s.currency,
+                impressions=0,
+                clicks=0,
+                installs=0,
+            ),
+        )
+        for f in ("spend_minor", "impressions", "clicks", "installs"):
+            row[f] += getattr(s, f)
+    replace_spend_days(db, list(days.values()))
+    return len(days)
+
+
+def find_app_by_store_id(db: Session, workspace_id: int, store_id: str) -> Application | None:
+    for a in db.scalars(select(Application).where(Application.workspace_id == workspace_id)):
+        if store_id in (a.bundle_id, *(a.store_ids or [])):
+            return a
+    return None
+
+
+def replace_spend_days(db: Session, rows: list[dict]) -> None:
+    """Write campaign days, replacing the ones already stored, so reading a day again never adds up."""
+    by_campaign = defaultdict(set)
+    for r in rows:
+        by_campaign[r["campaign_id"]].add(r["day"])
+    for cid, days in by_campaign.items():
+        db.execute(delete(AdSpend).where(AdSpend.campaign_id == cid, AdSpend.day.in_(days)))
+    if rows:
+        db.execute(AdSpend.__table__.insert(), rows)
+
+
+def write_reviews(db: Session, integration: Integration, result: FetchResult, app_of) -> int:
+    """Insert new reviews and update edited ones (a customer can change the text and the rating)."""
+    if not result.reviews:
+        return 0
+    ids = [r.external_id for r in result.reviews]
+    known: dict[str, StoreReview] = {}
+    for i in range(0, len(ids), 500):
+        for row in db.scalars(
+            select(StoreReview).where(
+                StoreReview.workspace_id == integration.workspace_id,
+                StoreReview.provider == integration.provider,
+                StoreReview.external_id.in_(ids[i : i + 500]),
+            )
+        ):
+            known[row.external_id] = row
+    for r in result.reviews:
+        row = known.get(r.external_id)
+        if row is None:
+            row = known[r.external_id] = StoreReview(
+                workspace_id=integration.workspace_id,
+                provider=integration.provider,
+                external_id=r.external_id,
+                is_demo=False,
+            )
+            db.add(row)
+        row.application_id = app_of(r.application_ref)
+        row.store_ref = r.application_ref
+        row.rating, row.body, row.reviewed_at = r.rating, r.body, r.reviewed_at
+        row.title, row.author = r.title[:300], r.author[:160]
+        row.territory, row.language = r.territory[:8], r.language[:16]
+        row.app_version = r.app_version[:60]
+        row.reply, row.replied_at = r.reply, r.replied_at
+    db.flush()
+    return len(result.reviews)
+
+
 def write_result(db: Session, integration: Integration, result: FetchResult) -> IngestStats:
     ws_id, provider = integration.workspace_id, integration.provider
     cache: dict[str, int] = {}
@@ -481,6 +632,13 @@ def write_result(db: Session, integration: Integration, result: FetchResult) -> 
         db, SubscriptionSnapshot, ws_id, provider, _merge_subscriptions(db, result.subscriptions, app_of)
     )
     ads: dict[tuple, dict] = {}
+    skip_admob = provider in MEDIATION and _admob_is_live(db, ws_id)
+    if skip_admob and any(a.network == "admob" for a in result.ads):
+        # A day AdMob alone paid must not keep an earlier total that still contained AdMob.
+        result.ads = [
+            replace(a, impressions=0, clicks=0, earnings_minor=0) if a.network == "admob" else a
+            for a in result.ads
+        ]
     for a in result.ads:
         key = (app_of(a.application_ref), a.day)
         row = ads.setdefault(
@@ -510,9 +668,11 @@ def write_result(db: Session, integration: Integration, result: FetchResult) -> 
     _upsert_days(db, DailyAnalytics, ws_id, provider, list(daily.values()))
     for ref in result.apps:
         app_of(ref)  # make apps without data in this window visible too
-    received = len(result.revenue) + len(result.subscriptions) + len(result.ads) + len(result.analytics)
-    stats.received = received
-    stats.inserted += len(result.subscriptions) + len(result.ads) + len(result.analytics)
+    days = len(result.subscriptions) + len(result.ads) + len(result.analytics)
+    days += write_spend(db, integration, result) if result.campaigns else 0
+    days += write_reviews(db, integration, result, app_of)
+    stats.received = len(result.revenue) + days
+    stats.inserted += days
     return stats
 
 

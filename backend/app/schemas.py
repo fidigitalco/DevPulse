@@ -40,6 +40,7 @@ class UserOut(ORM):
     language: str | None = None
     # Operator of this installation (SUPERADMIN_EMAILS); filled in by /api/auth/*.
     is_superadmin: bool = False
+    email_verified_at: Timestamp | None = None
 
 
 class UserUpdate(BaseModel):
@@ -81,6 +82,28 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=PASSWORD_MAX)
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class VerifyEmailIn(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    password: str = Field(min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+
+class DeleteAccountIn(BaseModel):
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+
+
 class MembershipOut(BaseModel):
     id: int
     name: str
@@ -106,6 +129,10 @@ class FeaturesOut(BaseModel):
     """Server-side capabilities, so the UI can explain what is configured."""
 
     email: bool
+    # Password reset and verification links can be sent (SMTP and PUBLIC_URL are set).
+    email_links: bool = False
+    # The server has a Telegram bot; without it users connect their own.
+    telegram_bot: bool = False
     ai_insights: bool
     scheduler: bool
     sync_interval_hours: int
@@ -120,6 +147,9 @@ class PlanOut(BaseModel):
     billing_configured: bool
     managed_by_server: bool
     has_subscription: bool
+    # Free plan limits, also sent on Pro so the plan comparison can name them.
+    free_app_limit: int
+    free_history_days: int
 
 
 class SettingsOut(BaseModel):
@@ -186,18 +216,123 @@ class ApplicationOut(BaseModel):
     # feedback and reports through the app's own backend.
     admin_connector: bool = False
     active_users_30d: int = 0
-    # Outside the free plan's single application: its figures are hidden (sent as 0).
+    # Not one of the applications the free plan includes: its figures are hidden (sent as 0).
     locked: bool = False
     currency: str
     created_at: Timestamp
 
 
 # ------------------------------------------------------------- integrations
+class CampaignOut(ORM):
+    id: int
+    application_id: int | None
+    provider: str
+    channel: str
+    name: str
+    is_demo: bool
+
+
+class CampaignUpdate(BaseModel):
+    application_id: int | None
+
+
+class ManualSpendIn(BaseModel):
+    """An amount spent on one day, or spread evenly over a range of days."""
+
+    channel: str = Field(min_length=1, max_length=60)
+    campaign: str = Field("", max_length=200)
+    application_id: int | None = None
+    start: date
+    end: date
+    amount_minor: int = Field(gt=0, le=10**12)
+    currency: str = Field(min_length=3, max_length=3)
+    impressions: int = Field(0, ge=0, le=10**12)
+    clicks: int = Field(0, ge=0, le=10**12)
+    installs: int = Field(0, ge=0, le=10**9)
+
+    @field_validator("channel", "campaign")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        return v.strip()
+
+
+class SpendImportIn(BaseModel):
+    csv: str = Field(min_length=1, max_length=2_000_000)
+    # Used for rows of a file without the matching column.
+    channel: str = Field("", max_length=60)
+    application_id: int | None = None
+    currency: str = Field("USD", min_length=3, max_length=3)
+
+
+class SpendImportOut(BaseModel):
+    rows: int
+    campaigns: int
+    skipped: int
+    errors: list[str] = []
+
+
+class ReviewOut(ORM):
+    id: int
+    application_id: int
+    provider: str
+    rating: int
+    title: str
+    body: str
+    author: str
+    territory: str
+    language: str
+    app_version: str
+    reviewed_at: Timestamp
+    reply: str | None
+    replied_at: Timestamp | None
+    is_demo: bool
+
+
+class ReviewsOut(BaseModel):
+    total: int
+    average: float | None
+    counts: dict[str, int]  # "1".."5" -> reviews
+    unanswered: int
+    items: list[ReviewOut]
+
+
+class ReviewReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=5970)
+
+
+class ChannelOut(BaseModel):
+    id: int
+    kind: Literal["telegram", "slack", "discord"]
+    label: str
+    pending: bool
+    connect_url: str | None = None
+    code: str | None = None
+    daily_report: bool
+    alerts: bool
+    report_hour: int
+    last_report_on: date | None
+    last_error: str | None
+
+
+class ChannelIn(BaseModel):
+    kind: Literal["telegram", "slack", "discord"]
+    # Slack / Discord: the incoming webhook address. Telegram: the token of the user's own bot.
+    secret: str = Field("", max_length=500)
+
+
+class ChannelUpdate(BaseModel):
+    daily_report: bool | None = None
+    alerts: bool | None = None
+    report_hour: int | None = Field(None, ge=0, le=23)
+
+
 class CredentialFieldOut(BaseModel):
     key: str
     label: str
     secret: bool
     help: str
+    multiline: bool = False
+    optional: bool = False
 
 
 class SyncRunOut(ORM):
@@ -232,6 +367,7 @@ class IntegrationOut(BaseModel):
     docs_url: str
     status: ConnectionStatus
     live_supported: bool
+    demo_supported: bool = True
     credential_fields: list[CredentialFieldOut]
     last_synced_at: Timestamp | None
     last_error: str | None
@@ -241,7 +377,7 @@ class IntegrationOut(BaseModel):
     public_credentials: dict[str, str] = {}
     app_links: list[AppLinkOut] = []
     next_sync_at: Timestamp | None = None
-    # AdMob: the server has a Google OAuth client, so the user can just "Sign in with Google".
+    # AdMob, Google Ads: the server has a Google OAuth client, so the user can just "Sign in with Google".
     oauth_available: bool = False
     currency: str = "USD"
 

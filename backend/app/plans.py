@@ -1,11 +1,13 @@
 """Plans and the modules each one unlocks.
 
-The free plan shows the dashboard of one application. Pro opens every application, the revenue,
-subscription, advertising and insight pages, and the audience and quality modules that are fed by
-the DevPulse SDK. Data is collected on every plan, so upgrading shows history.
+The free plan shows the dashboard of the first applications (FREE_APP_LIMIT, two by default) over
+the last FREE_HISTORY_DAYS days. Pro opens every application, the whole history, the revenue,
+subscription, advertising, ad spend and insight pages, store reviews, message channels, and the
+audience and quality modules that are fed by the DevPulse SDK. Data is collected on every plan, so
+upgrading shows history. Every limit is enforced here and in ``app.api.deps``, not in the browser.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
@@ -18,7 +20,7 @@ from app.models import Application, AppLink, Workspace
 
 FREE_FEATURES = frozenset({"analytics"})
 PRO_FEATURES = FREE_FEATURES | {
-    "revenue", "subscriptions", "advertising", "insights",
+    "revenue", "subscriptions", "advertising", "ad_spend", "insights", "reviews", "channels",
     "users", "premium", "sources", "feedback", "crashes", "logs", "push",
 }  # fmt: skip
 PLAN_FEATURES = {"free": FREE_FEATURES, "pro": PRO_FEATURES}
@@ -32,18 +34,24 @@ def effective_plan(ws: Workspace, now: datetime | None = None) -> str:
     return "free"
 
 
-def free_app_id(db: Session, ws: Workspace) -> int | None:
-    """The only application whose figures the free plan shows; None when the plan has no limit.
+def free_app_ids(db: Session, ws: Workspace) -> frozenset[int] | None:
+    """The applications whose figures the free plan shows; None when the plan has no limit.
 
-    The oldest application linked to a live store wins, then demo applications, then the rest.
-    0 (no application) when the workspace is empty.
+    The oldest applications linked to a live store win, then demo applications, then the rest.
     """
     if effective_plan(ws) == "pro":
         return None
     linked = select(AppLink.application_id).where(AppLink.application_id.is_not(None))
     rank = case((Application.id.in_(linked), 0), (Application.is_demo.is_(True), 1), else_=2)
     stmt = select(Application.id).where(Application.workspace_id == ws.id).order_by(rank, Application.id)
-    return db.scalar(stmt.limit(1)) or 0
+    return frozenset(db.scalars(stmt.limit(get_settings().free_app_limit)))
+
+
+def history_start(ws: Workspace, today: date) -> date | None:
+    """The first day the plan shows; None when the plan has no limit."""
+    if effective_plan(ws) == "pro":
+        return None
+    return today - timedelta(days=get_settings().free_history_days - 1)
 
 
 def features(ws: Workspace) -> list[str]:

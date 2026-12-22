@@ -395,6 +395,8 @@ def test_app_store_analytics_reports(monkeypatch):
         if req.url.host == "files.example":
             assert "authorization" not in req.headers
             return httpx.Response(200, content=discovery if "r-std" in path else downloads)
+        if path.endswith("/customerReviews"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
         raise AssertionError(f"unexpected request {req.method} {req.url}")
 
     adapter = AppStoreConnectAdapter()
@@ -422,6 +424,8 @@ def test_app_store_lists_every_app_even_without_sales_or_admin_key():
                 {"id": "2", "attributes": {"name": "New App", "sku": "new", "bundleId": "com.x.new"}},
             ]})  # fmt: skip
         if path.endswith("/analyticsReportRequests"):
+            return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
+        if path.endswith("/customerReviews"):
             return httpx.Response(403, json={"errors": [{"detail": "forbidden"}]})
         raise AssertionError(f"unexpected request {req.method} {req.url}")
 

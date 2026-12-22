@@ -47,6 +47,7 @@ from app.integrations.base import (
     InvalidCredentials,
     NormalizedAnalyticsDay,
     NormalizedRevenue,
+    NormalizedReview,
     NormalizedSubscriptionDay,
     ProviderAdapter,
     ProviderError,
@@ -56,6 +57,7 @@ from app.integrations.base import (
 API_ROOT = "https://api.appstoreconnect.apple.com"
 API = f"{API_ROOT}/v1/salesReports"
 DOWNLOAD_TYPES = {"1", "1F", "1T", "F1", "1E", "1EP", "1EU"}
+MAX_REVIEW_PAGES = 25
 IAP_TYPES = {"IA1", "IA9", "IAY", "IAC", "FI1", "IA1-M", "IA9-M", "IAY-M", "IAC-M"}
 SUBSCRIPTION_TYPES = {"IAY", "IA9", "IAC", "IAY-M", "IA9-M", "IAC-M"}
 PLATFORM_BY_TYPE = {"1": "ios", "1F": "ios", "1T": "ios", "F1": "macos"}
@@ -113,6 +115,14 @@ def _parse_day(v: str) -> date | None:
     return None
 
 
+def _local_time(v: str | None) -> datetime | None:
+    """An ISO timestamp as the server's naive local time, like every stored timestamp."""
+    if not v:
+        return None
+    d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
+
+
 # Analytics report metric extraction: (report kind, row) -> {metric: count}
 def _discovery_metrics(row: dict[str, str]) -> dict[str, int]:
     event = row.get("event", "").lower()
@@ -151,7 +161,7 @@ class AppStoreConnectAdapter(ProviderAdapter):
     provider_id = "app_store_connect"
     display_name = "App Store Connect"
     description = "Sales, proceeds, subscriptions and downloads for your iOS and macOS apps."
-    capabilities = ("revenue", "subscriptions", "app_analytics")
+    capabilities = ("revenue", "subscriptions", "app_analytics", "reviews")
     reports_stores = ("app_store",)
     docs_url = "https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api"
     credential_fields = (
@@ -274,6 +284,7 @@ class AppStoreConnectAdapter(ProviderAdapter):
             return state["token"]
 
         store = self._store_analytics(http, fresh_token, start, min(end, date.today()), result.notes)
+        self._reviews(http, fresh_token, store.ids, start, result)
         for (ref, day), metrics in store.days.items():
             result.analytics.append(NormalizedAnalyticsDay(ref, day, **metrics))
             refs.add(ref)
@@ -292,6 +303,63 @@ class AppStoreConnectAdapter(ProviderAdapter):
                 (apple_id,) if apple_id else (),
             )
         return result
+
+    # ---------------------------------------------------------------- reviews
+    def _reviews(self, http, token_fn, ids: dict, start: date, result: FetchResult) -> None:
+        """Written reviews since ``start``, newest first. Needs a key that may read the apps (App
+        Manager, Admin, Customer Support…); a sales-only key simply gets none."""
+        for ref, (_bundle, apple_id) in ids.items():
+            url: str | None = f"/v1/apps/{apple_id}/customerReviews"
+            params = {"sort": "-createdDate", "limit": 200, "include": "response"}
+            for _ in range(MAX_REVIEW_PAGES):
+                try:
+                    resp = self._api(http, token_fn(), url, params)
+                    raise_for_provider(resp, "App Store Connect")
+                except (ProviderError, httpx.HTTPError) as e:
+                    result.notes.append(f"App Store reviews are unavailable: {e}")
+                    return
+                body = resp.json()
+                replies = {
+                    i["id"]: i.get("attributes") or {}
+                    for i in body.get("included") or []
+                    if i.get("type") == "customerReviewResponses"
+                }
+                oldest = None
+                for r in body.get("data") or []:
+                    a = r.get("attributes") or {}
+                    oldest = _local_time(a.get("createdDate"))
+                    if oldest is None or oldest.date() < start:
+                        continue
+                    link = ((r.get("relationships") or {}).get("response") or {}).get("data") or {}
+                    reply = replies.get(link.get("id")) or {}
+                    result.reviews.append(
+                        NormalizedReview(
+                            application_ref=ref,
+                            external_id=str(r["id"]),
+                            rating=int(a.get("rating") or 0),
+                            reviewed_at=oldest,
+                            title=a.get("title") or "",
+                            body=a.get("body") or "",
+                            author=a.get("reviewerNickname") or "",
+                            territory=a.get("territory") or "",
+                            reply=reply.get("responseBody"),
+                            replied_at=_local_time(reply.get("lastModifiedDate")),
+                        )
+                    )
+                url, params = (body.get("links") or {}).get("next"), None
+                if not url or oldest is None or oldest.date() < start:
+                    break
+
+    def reply_to_review(self, credentials, http, store_ref: str, review_id: str, text: str) -> None:
+        body = {
+            "data": {
+                "type": "customerReviewResponses",
+                "attributes": {"responseBody": text},
+                "relationships": {"review": {"data": {"type": "customerReviews", "id": review_id}}},
+            }
+        }
+        resp = self._api(http, self._token(credentials), "/v1/customerReviewResponses", None, "POST", body)
+        raise_for_provider(resp, "App Store Connect")
 
     # ------------------------------------------------------- analytics reports
     def _api(

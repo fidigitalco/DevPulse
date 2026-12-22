@@ -19,6 +19,8 @@ from app.api import (
     audience,
     auth,
     billing,
+    channels,
+    growth,
     ingest,
     integrations,
     links,
@@ -116,6 +118,8 @@ def create_app() -> FastAPI:
         admin.router,
         links.router,
         actions.router,
+        growth.router,
+        channels.router,
     ):
         app.include_router(r)
     if cfg.static_dir:

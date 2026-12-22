@@ -32,6 +32,8 @@ PROVIDER_PRECEDENCE = {
     "app_store_connect": 0,
     "google_play_console": 0,
     "stripe": 0,
+    "paddle": 0,
+    "lemon_squeezy": 0,
     "admob": 0,
     "revenuecat": 10,
 }

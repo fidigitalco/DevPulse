@@ -27,7 +27,7 @@ os.environ.pop("SMTP_HOST", None)
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.auth.ratelimit import login_limiter  # noqa: E402
+from app.auth.ratelimit import login_limiter, mail_limiter  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User, Workspace  # noqa: E402
@@ -66,6 +66,7 @@ def _user_a() -> None:
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter() -> None:
     login_limiter.reset()
+    mail_limiter.reset()
 
 
 @pytest.fixture()

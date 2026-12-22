@@ -44,6 +44,8 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     language: Mapped[str | None] = mapped_column(String(8), nullable=True)  # UI language, used for e-mails
     last_digest_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # When the owner of the address proved it (opened the link sent to it); null = not yet.
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -91,6 +93,22 @@ class AuthSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     last_used_at: Mapped[datetime] = mapped_column(DateTime)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class UserToken(Base):
+    """A single-use link sent by e-mail (password reset, address verification). Only its hash is stored."""
+
+    __tablename__ = "user_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # reset | verify
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # The address the link was sent to: a link is void once the account's address changes.
+    email: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class Application(Base):
@@ -228,7 +246,7 @@ class RevenueRecord(Base):
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(40))  # integration that reported the record
-    store: Mapped[str] = mapped_column(String(20))  # app_store | google_play | stripe
+    store: Mapped[str] = mapped_column(String(20))  # app_store | google_play | stripe | paddle | …
     kind: Mapped[str] = mapped_column(String(20))  # subscription | purchase | refund
     transaction_ref: Mapped[str] = mapped_column(String(160))
     occurred_on: Mapped[date] = mapped_column(Date)
@@ -298,6 +316,100 @@ class DailyAnalytics(Base):
     page_views: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     redownloads: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AdCampaign(Base):
+    """A paid campaign that brings users to an app: read from an ad platform, or added by hand.
+
+    ``application_id`` is null while nobody knows which app it promotes. ``assigned_by_user``
+    keeps a choice made in the app from being replaced by what a later sync reports.
+    """
+
+    __tablename__ = "ad_campaigns"
+    __table_args__ = (UniqueConstraint("workspace_id", "provider", "external_id", name="uq_ad_campaign"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    application_id: Mapped[int | None] = mapped_column(
+        ForeignKey("applications.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(40))  # apple_ads | google_ads | meta_ads | manual
+    channel: Mapped[str] = mapped_column(String(60))  # shown name: "Apple Ads", "TikTok", "Influencer"…
+    external_id: Mapped[str] = mapped_column(String(200))
+    name: Mapped[str] = mapped_column(String(200))
+    # Store id of the promoted app as the platform reports it, matched to an application.
+    store_ref: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    assigned_by_user: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AdSpend(Base):
+    """What one campaign cost on one day."""
+
+    __tablename__ = "ad_spend"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "day", name="uq_ad_spend_day"),
+        Index("ix_ad_spend_ws_day", "workspace_id", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("ad_campaigns.id", ondelete="CASCADE"))
+    day: Mapped[date] = mapped_column(Date)
+    spend_minor: Mapped[int] = mapped_column(BigInteger)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    impressions: Mapped[int] = mapped_column(BigInteger, default=0)
+    clicks: Mapped[int] = mapped_column(BigInteger, default=0)
+    installs: Mapped[int] = mapped_column(Integer, default=0)  # installs / conversions the platform reports
+
+
+class StoreReview(Base):
+    """A public store review. Google Play only serves the last week, so reviews are kept here."""
+
+    __tablename__ = "store_reviews"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "provider", "external_id", name="uq_store_review"),
+        Index("ix_reviews_ws_day", "workspace_id", "reviewed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    # The app's id at the store, needed to answer a Google Play review (package name).
+    store_ref: Mapped[str] = mapped_column(String(200), default="")
+    external_id: Mapped[str] = mapped_column(String(200))
+    rating: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    author: Mapped[str] = mapped_column(String(160), default="")
+    territory: Mapped[str] = mapped_column(String(8), default="")  # country (App Store)
+    language: Mapped[str] = mapped_column(String(16), default="")  # reviewer language (Google Play)
+    app_version: Mapped[str] = mapped_column(String(60), default="")
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime)
+    reply: Mapped[str | None] = mapped_column(Text, nullable=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class MessageChannel(Base):
+    """Where DevPulse sends the daily report and alerts: a Telegram chat, Slack or Discord."""
+
+    __tablename__ = "message_channels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # telegram | slack | discord
+    label: Mapped[str] = mapped_column(String(120), default="")
+    ciphertext: Mapped[str] = mapped_column(Text)  # bot token and chat id, or the webhook URL
+    # Telegram: waits for /start with this code before it knows the chat. Null = ready to send.
+    pending_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    daily_report: Mapped[bool] = mapped_column(Boolean, default=True)
+    alerts: Mapped[bool] = mapped_column(Boolean, default=True)
+    report_hour: Mapped[int] = mapped_column(Integer, default=9)  # in the workspace's time zone
+    last_report_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Notification(Base):

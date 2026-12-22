@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.sessions import COOKIE_NAME, resolve_session
+from app.config import get_settings
 from app.db import get_db
 from app.models import Application, AuthSession, User, Workspace, WorkspaceMember
 from app.periods import Granularity, Period, PeriodError, resolve_period
@@ -135,21 +136,35 @@ class PeriodParams:
             p = resolve_period(preset, start, end, today)
         except PeriodError as e:
             raise HTTPException(422, str(e)) from e
+        p = _within_plan(ws, preset, p, today or date.today())
         self.period: Period = replace(p, week_start=week_start)
         self.preset = preset
         self.granularity: Granularity = granularity
 
 
+def _within_plan(ws: Workspace, preset: str, p: Period, today: date) -> Period:
+    """The free plan shows a limited history. "This month" and "last month's worth" can start a day
+    earlier in a 31-day month: those are shortened; an older range is refused."""
+    from app.plans import history_start  # app.plans imports this module
+
+    first = history_start(ws, today)
+    if first is None or p.start >= first:
+        return p
+    if preset in ("this_month", "1m") and p.end >= first:
+        return replace(p, start=first)
+    days = get_settings().free_history_days
+    raise HTTPException(402, f"The free plan shows the last {days} days. Upgrade to Pro to see older data.")
+
+
 def build_scope(db: Session, ws: Workspace, app_id: int | None) -> Scope:
-    from app.plans import free_app_id  # app.plans imports this module
+    from app.plans import free_app_ids  # app.plans imports this module
 
     if app_id is not None:
         app = db.get(Application, app_id)
         if app is None or app.workspace_id != ws.id:
             raise HTTPException(404, "Application not found")
-    allowed = free_app_id(db, ws)
-    if allowed is not None:
-        if app_id is not None and app_id != allowed:
-            raise HTTPException(402, "The free plan shows one application. Upgrade to Pro to see the others.")
-        app_id = allowed
-    return make_scope(db, ws.id, ws.currency, app_id)
+    allowed = free_app_ids(db, ws)
+    if allowed is not None and app_id is not None and app_id not in allowed:
+        limit = get_settings().free_app_limit
+        raise HTTPException(402, f"The free plan shows {limit} applications. Upgrade to Pro to see the rest.")
+    return make_scope(db, ws.id, ws.currency, app_id, allowed)

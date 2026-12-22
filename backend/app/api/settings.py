@@ -1,13 +1,23 @@
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlalchemy import delete, func, select, update
 
 from app.api.deps import DB, WS, CurrentUser, OwnerMembership
 from app.config import get_settings
 from app.currency import currency_list, is_supported
 from app.demo.seed import _create_demo_apps, refresh_demo_metrics
-from app.models import Application, AppLink, Integration, IntegrationCredential, Notification, User
+from app.integrations import REGISTRY
+from app.models import (
+    AdCampaign,
+    Application,
+    AppLink,
+    Integration,
+    IntegrationCredential,
+    Notification,
+    User,
+)
+from app.repositories.metrics import MANUAL
 from app.schemas import (
     CurrencyOut,
     FeaturesOut,
@@ -19,6 +29,7 @@ from app.schemas import (
     WorkspaceOut,
     WorkspaceUpdate,
 )
+from app.services.account_mail import send_verification
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -33,6 +44,8 @@ def _settings(db, user: User, ws) -> SettingsOut:
         currencies=[CurrencyOut(**c.__dict__) for c in currency_list(db)],
         features=FeaturesOut(
             email=cfg.smtp_configured,
+            email_links=cfg.email_links_configured,
+            telegram_bot=bool(cfg.telegram_bot_token),
             ai_insights=cfg.insights_provider == "anthropic" and bool(cfg.anthropic_api_key),
             scheduler=cfg.scheduler_enabled,
             sync_interval_hours=cfg.sync_interval_hours,
@@ -52,7 +65,7 @@ def read_settings(db: DB, user: CurrentUser, ws: WS):
 
 
 @router.patch("/me", response_model=UserOut)
-def update_me(db: DB, user: CurrentUser, body: UserUpdate):
+def update_me(db: DB, user: CurrentUser, body: UserUpdate, tasks: BackgroundTasks):
     data = body.model_dump(exclude_unset=True)
     if "name" in data:
         data["name"] = data["name"].strip()
@@ -63,9 +76,14 @@ def update_me(db: DB, user: CurrentUser, body: UserUpdate):
         taken = db.scalar(select(User.id).where(func.lower(User.email) == data["email"], User.id != user.id))
         if taken:
             raise HTTPException(409, "An account with this email already exists.")
+    moved = data.get("email", user.email) != user.email
     for k, v in data.items():
         setattr(user, k, v)
+    if moved:  # the new address has to be proved again
+        user.email_verified_at = None
     db.commit()
+    if moved:
+        tasks.add_task(send_verification, user.id)
     return UserOut.model_validate(user)
 
 
@@ -158,11 +176,21 @@ def reset_demo(db: DB, owner: OwnerMembership):
     live_integrations = select(IntegrationCredential.integration_id)
     db.execute(delete(Application).where(Application.workspace_id == ws.id, Application.id.not_in(live_apps)))
     db.execute(delete(Notification).where(Notification.workspace_id == ws.id))
+    db.execute(delete(AdCampaign).where(AdCampaign.workspace_id == ws.id, AdCampaign.provider == MANUAL))
     db.execute(
         update(Integration)
-        .where(Integration.workspace_id == ws.id, Integration.id.not_in(live_integrations))
+        .where(
+            Integration.workspace_id == ws.id,
+            Integration.id.not_in(live_integrations),
+            Integration.provider.in_([p for p, a in REGISTRY.items() if a.demo_supported]),
+        )
         .values(status="demo", last_synced_at=None, last_error=None)
     )
+    # Providers added since the workspace was created have no row yet.
+    have = set(db.scalars(select(Integration.provider).where(Integration.workspace_id == ws.id)))
+    for provider, adapter in REGISTRY.items():
+        if adapter.demo_supported and provider not in have:
+            db.add(Integration(workspace_id=ws.id, provider=provider, status="demo"))
     _create_demo_apps(db, ws)
     db.commit()
     refresh_demo_metrics(db, ws)
@@ -173,6 +201,7 @@ def clear_demo(db: DB, owner: OwnerMembership):
     """Remove all demo applications and data and disconnect demo integrations. Owner only."""
     ws = owner.workspace
     db.execute(delete(Application).where(Application.workspace_id == ws.id, Application.is_demo.is_(True)))
+    db.execute(delete(AdCampaign).where(AdCampaign.workspace_id == ws.id, AdCampaign.is_demo.is_(True)))
     db.execute(
         update(Integration)
         .where(Integration.workspace_id == ws.id, Integration.status == "demo")

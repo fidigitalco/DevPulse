@@ -57,13 +57,18 @@ from app.integrations.base import (
     InvalidCredentials,
     NormalizedAnalyticsDay,
     NormalizedRevenue,
+    NormalizedReview,
     NormalizedSubscriptionDay,
     ProviderAdapter,
+    ProviderError,
     raise_for_provider,
 )
 from app.integrations.google_auth import parse_service_account, service_account_token
 
 STORAGE = "https://storage.googleapis.com/storage/v1/b"
+PUBLISHER = "https://androidpublisher.googleapis.com/androidpublisher/v3"
+PUBLISHER_SCOPE = "https://www.googleapis.com/auth/androidpublisher"
+MAX_REVIEW_PAGES = 25
 SCOPE = "https://www.googleapis.com/auth/devstorage.read_only"
 ESTIMATED_FEE = 0.15
 # Subscriptions bought this long before the sync window can still be active inside it.
@@ -95,6 +100,10 @@ def _months(start: date, end: date) -> list[str]:
         out.append(f"{y}{m:02d}")
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return out
+
+
+def _epoch(v: dict | None) -> datetime | None:
+    return datetime.fromtimestamp(int(v["seconds"])) if v and v.get("seconds") else None
 
 
 def _parse_date(v: str) -> date | None:
@@ -217,7 +226,7 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
     provider_id = "google_play_console"
     display_name = "Google Play Console"
     description = "Earnings, fees, refunds, subscriptions and installs for your Android apps."
-    capabilities = ("revenue", "subscriptions", "app_analytics")
+    capabilities = ("revenue", "subscriptions", "app_analytics", "reviews")
     reports_stores = ("google_play",)
     # Reports are monthly files, so a year of history costs a dozen downloads.
     initial_backfill_days = 366
@@ -317,9 +326,77 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
             m = _INSTALLS_FILE.search(name)
             if m:
                 self._app(result, m.group(1), None)
+        self._reviews(http, credentials, result)
         result.context.update(gp_charges=charges, gp_window=(start, end))
         derive_subscriptions(charges, start, end, result)
         return result
+
+    # ---------------------------------------------------------------- reviews
+    def _publisher(self, http, creds) -> dict[str, str]:
+        token = service_account_token(
+            http, creds["service_account_json"], PUBLISHER_SCOPE, "Google Play Developer API"
+        )
+        return {"Authorization": f"Bearer {token}"}
+
+    def _reviews(self, http, creds, result: FetchResult) -> None:
+        """Reviews with text of the last week, which is all Google serves; DevPulse keeps them.
+
+        Needs the Google Play Android Developer API and the "Reply to reviews" permission. Without
+        them the sync still succeeds and only says why there are no reviews."""
+        try:
+            headers = self._publisher(http, creds)
+        except (ProviderError, httpx.HTTPError) as e:
+            result.notes.append(f"Google Play reviews are unavailable: {e}")
+            return
+        for ref in list(result.apps):
+            package = ref.removeprefix("gp:")
+            token = None
+            for _ in range(MAX_REVIEW_PAGES):
+                try:
+                    resp = http.get(
+                        f"{PUBLISHER}/applications/{package}/reviews",
+                        params={"maxResults": 100, **({"token": token} if token else {})},
+                        headers=headers,
+                    )
+                    if resp.status_code == 404:
+                        break  # an app that is no longer published
+                    raise_for_provider(resp, "Google Play Developer API")
+                except (ProviderError, httpx.HTTPError) as e:
+                    result.notes.append(f"Google Play reviews are unavailable: {e}")
+                    return
+                body = resp.json()
+                for r in body.get("reviews") or []:
+                    user = dev = None
+                    for c in r.get("comments") or []:
+                        user = c.get("userComment") or user
+                        dev = c.get("developerComment") or dev
+                    if not user:
+                        continue
+                    result.reviews.append(
+                        NormalizedReview(
+                            application_ref=ref,
+                            external_id=str(r["reviewId"]),
+                            rating=int(user.get("starRating") or 0),
+                            reviewed_at=_epoch(user.get("lastModified")) or datetime.now(),
+                            body=(user.get("text") or "").strip(),
+                            author=r.get("authorName") or "",
+                            language=user.get("reviewerLanguage") or "",
+                            app_version=user.get("appVersionName") or "",
+                            reply=(dev or {}).get("text"),
+                            replied_at=_epoch((dev or {}).get("lastModified")),
+                        )
+                    )
+                token = (body.get("tokenPagination") or {}).get("nextPageToken")
+                if not token:
+                    break
+
+    def reply_to_review(self, credentials, http, store_ref: str, review_id: str, text: str) -> None:
+        resp = http.post(
+            f"{PUBLISHER}/applications/{store_ref.removeprefix('gp:')}/reviews/{review_id}:reply",
+            json={"replyText": text},
+            headers=self._publisher(http, credentials),
+        )
+        raise_for_provider(resp, "Google Play Developer API")
 
     def _app(self, result: FetchResult, package: str, title: str | None) -> str:
         ref = f"gp:{package}"

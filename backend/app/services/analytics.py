@@ -16,6 +16,12 @@ Definitions (also documented in docs/ANALYTICS.md):
 * ARPU               = average MRR ÷ average active subscriptions (monthly revenue per subscriber;
                        an annual payment counts as a twelfth per month, not all in one month).
 * eCPM / CTR         = earnings ÷ impressions × 1000 / clicks ÷ impressions.
+* Ad spend           = what campaigns cost (Apple Ads, Google Ads, Meta Ads, entered or imported).
+* After ad spend     = net revenue − ad spend. Not a net profit: taxes, salaries, servers and other
+                       costs are not known to DevPulse.
+* Blended ROAS       = net revenue ÷ ad spend. Blended: all revenue of the period, not only the part
+                       that came from ads, because stores do not say which purchase an ad brought.
+* Cost per install   = ad spend ÷ installs the ad platforms report.
 """
 
 from collections import defaultdict
@@ -33,9 +39,16 @@ SOURCE_LABELS = {
     "app_store": "App Store",
     "google_play": "Google Play",
     "stripe": "Stripe",
+    "paddle": "Paddle",
+    "lemon_squeezy": "Lemon Squeezy",
     "admob": "AdMob",
+    "applovin_max": "AppLovin MAX",
+    "levelplay": "Unity LevelPlay",
 }
 SOURCES = tuple(SOURCE_LABELS)
+AD_SOURCES = ("admob", "applovin_max", "levelplay")
+# Their reports have no click counts, so they are left out of the click-through rate.
+NO_CLICK_SOURCES = frozenset({"applovin_max"})
 
 ASSUMPTIONS_REVENUE = [
     "Gross revenue = store sales (subscriptions + one-time purchases) + AdMob estimated earnings.",
@@ -50,6 +63,21 @@ ASSUMPTION_LIVE_FEES = (
     "Commissions are the fees each store reports. Apple's proceeds can also withhold VAT or other "
     "taxes, so an App Store deduction can be larger than its 15% or 30% commission."
 )
+ASSUMPTION_LEMON_FEES = (
+    "Lemon Squeezy does not report its fee, so it is estimated with the public rate: 5% + 50¢ per sale."
+)
+ASSUMPTION_MEDIATION = (
+    "AppLovin MAX and LevelPlay report every network they mediate. AdMob's part is left out of them "
+    "while AdMob is connected, because AdMob reports the same money."
+)
+ASSUMPTIONS_SPEND = [
+    "After ad spend = net revenue − ad spend. It is not your net profit: taxes, salaries, servers and "
+    "other costs are not included.",
+    "Blended ROAS = net revenue ÷ ad spend. It counts all revenue of the period, not only the part that "
+    "came from ads.",
+    "Cost per install = ad spend ÷ installs reported by the ad platforms, which may count them "
+    "differently from the stores.",
+]
 ASSUMPTIONS_SUBS = [
     "Active subscriptions and MRR are end-of-period values. MRR is net of store commission.",
     "Churn rate = cancellations ÷ active subscriptions at the start of the period, scaled to 30 days.",
@@ -119,11 +147,11 @@ def load_revenue(db: Session, scope: repo.Scope, p: Period) -> RevenueData:
             t.add_store(kind, amount, fee)
         if kind != "refund":
             data.by_day_source[(day, store)] += amount
-    for day, app_id, _imp, _clk, earnings in repo.ad_rows(db, scope, p.start, p.end):
+    for day, app_id, provider, _imp, _clk, earnings in repo.ad_rows(db, scope, p.start, p.end):
         e = int(earnings or 0)
-        for t in (data.total, data.by_day[day], data.by_source["admob"], data.by_app[app_id]):
+        for t in (data.total, data.by_day[day], data.by_source[provider], data.by_app[app_id]):
             t.ad_earnings += e
-        data.by_day_source[(day, "admob")] += e
+        data.by_day_source[(day, provider)] += e
     return data
 
 
@@ -222,8 +250,10 @@ class AdsData:
     impressions: int = 0
     clicks: int = 0
     earnings: int = 0
+    ctr_impressions: int = 0  # impressions of the networks that also report clicks
     by_day: dict[date, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
     by_app: dict[int, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
+    by_network: dict[str, list[int]] = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
 
     @property
     def ecpm(self) -> float | None:
@@ -232,20 +262,59 @@ class AdsData:
 
     @property
     def ctr(self) -> float | None:
-        return safe_div(self.clicks, self.impressions)
+        return safe_div(self.clicks, self.ctr_impressions)
 
 
 def load_ads(db: Session, scope: repo.Scope, p: Period) -> AdsData:
     out = AdsData()
-    for day, app_id, imp, clk, earn in repo.ad_rows(db, scope, p.start, p.end):
+    for day, app_id, provider, imp, clk, earn in repo.ad_rows(db, scope, p.start, p.end):
         imp, clk, earn = int(imp or 0), int(clk or 0), int(earn or 0)
         out.impressions += imp
         out.clicks += clk
         out.earnings += earn
-        for agg in (out.by_day[day], out.by_app[app_id]):
+        if provider not in NO_CLICK_SOURCES:
+            out.ctr_impressions += imp
+        for agg in (out.by_day[day], out.by_app[app_id], out.by_network[provider]):
             agg[0] += imp
             agg[1] += clk
             agg[2] += earn
+    return out
+
+
+@dataclass
+class SpendTotals:
+    spend: int = 0
+    impressions: int = 0
+    clicks: int = 0
+    installs: int = 0
+
+    def add(self, spend: int, impressions: int, clicks: int, installs: int) -> None:
+        self.spend += spend
+        self.impressions += impressions
+        self.clicks += clicks
+        self.installs += installs
+
+    @property
+    def cpi(self) -> float | None:
+        return safe_div(self.spend, self.installs)
+
+
+@dataclass
+class SpendData:
+    total: SpendTotals = field(default_factory=SpendTotals)
+    by_day: dict[date, int] = field(default_factory=lambda: defaultdict(int))
+    by_channel: dict[str, SpendTotals] = field(default_factory=lambda: defaultdict(SpendTotals))
+    # None = spend of campaigns not assigned to an application yet
+    by_app: dict[int | None, SpendTotals] = field(default_factory=lambda: defaultdict(SpendTotals))
+    by_campaign: dict[int, SpendTotals] = field(default_factory=lambda: defaultdict(SpendTotals))
+
+
+def load_spend(db: Session, scope: repo.Scope, p: Period) -> SpendData:
+    out = SpendData()
+    for day, cid, app_id, channel, *values in repo.spend_rows(db, scope, p.start, p.end):
+        out.by_day[day] += values[0]
+        for t in (out.total, out.by_channel[channel], out.by_app[app_id], out.by_campaign[cid]):
+            t.add(*values)
     return out
 
 
@@ -373,13 +442,57 @@ def waterfall(t: RevenueTotals) -> list[BreakdownItem]:
     ]
 
 
+def spend_waterfall(t: RevenueTotals, spend: int) -> list[BreakdownItem]:
+    """The revenue waterfall, continued with ad spend."""
+    return [
+        *waterfall(t),
+        BreakdownItem(key="ad_spend", label="Ad spend", value=-spend),
+        BreakdownItem(key="after_ad_spend", label="After ad spend", value=t.net - spend),
+    ]
+
+
+def _spend_kpis(rev, rev_prev, sp: SpendData, sp_prev: SpendData, p: Period) -> list[Kpi]:
+    """Ad spend and what is left of the net revenue after it."""
+    after, after_prev = rev.total.net - sp.total.spend, rev_prev.total.net - sp_prev.total.spend
+    days = set(rev.by_day) | set(sp.by_day)
+    after_daily = {d: (rev.by_day[d].net if d in rev.by_day else 0) - sp.by_day.get(d, 0) for d in days}
+    return [
+        Kpi(
+            key="ad_spend",
+            label="Ad Spend",
+            unit="money",
+            value=sp.total.spend,
+            previous=sp_prev.total.spend,
+            change_pct=pct_change(sp.total.spend, sp_prev.total.spend),
+            spark=_spark(sp.by_day, p),
+        ),
+        Kpi(
+            key="after_ad_spend",
+            label="After Ad Spend",
+            unit="money",
+            value=after,
+            previous=after_prev,
+            change_pct=pct_change(after, after_prev),
+            spark=_spark(after_daily, p),
+        ),
+    ]
+
+
 def _app_label(apps, app_id: int) -> str:
     a = apps.get(app_id)
     return a.name if a else f"App #{app_id}"
 
 
 # ----------------------------------------------------------------- endpoints
-def dashboard(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Period, g: Granularity):
+def dashboard(
+    db: Session,
+    ws: Workspace,
+    scope: repo.Scope,
+    preset: str,
+    p: Period,
+    g: Granularity,
+    with_spend: bool = False,
+):
     prev, prev2 = p.previous(), p.previous().previous()
     rev, rev_prev, rev_prev2 = (load_revenue(db, scope, x) for x in (p, prev, prev2))
     subs, subs_prev = load_subscriptions(db, scope, p), load_subscriptions(db, scope, prev)
@@ -467,6 +580,11 @@ def dashboard(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Per
         ),
         "waterfall": waterfall(rev.total),
     }
+    if with_spend:
+        spend, spend_prev = load_spend(db, scope, p), load_spend(db, scope, prev)
+        if spend.total.spend or spend_prev.total.spend:
+            kpis += _spend_kpis(rev, rev_prev, spend, spend_prev, p)
+            breakdowns["waterfall"] = spend_waterfall(rev.total, spend.total.spend)
     has = bool(rev.total.gross or subs.has_data or eng.downloads)
     return AnalyticsResponse(
         period=period_out(preset, p, g),
@@ -573,8 +691,17 @@ def revenue(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Perio
         series=_no_data_before(_revenue_series(rev, p, g), repo.first_data_day(db, scope), g),
         breakdowns=breakdowns,
         # Demo rates only describe demo data; live figures are what the stores deducted.
-        assumptions=[*ASSUMPTIONS_REVENUE, ASSUMPTION_DEMO_FEES if scope.is_demo else ASSUMPTION_LIVE_FEES],
+        assumptions=[
+            *ASSUMPTIONS_REVENUE,
+            ASSUMPTION_DEMO_FEES if scope.is_demo else ASSUMPTION_LIVE_FEES,
+            *([ASSUMPTION_LEMON_FEES] if rev.by_source["lemon_squeezy"].gross else []),
+            *([ASSUMPTION_MEDIATION] if _has_mediation(rev.by_source) else []),
+        ],
     )
+
+
+def _has_mediation(by_source: dict) -> bool:
+    return any(s in by_source and by_source[s].ad_earnings for s in ("applovin_max", "levelplay"))
 
 
 def subscriptions(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Period, g: Granularity):
@@ -680,6 +807,8 @@ def subscriptions(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p:
         "app_store_connect": "App Store",
         "google_play_console": "Google Play",
         "stripe": "Stripe",
+        "paddle": "Paddle",
+        "lemon_squeezy": "Lemon Squeezy",
     }
     breakdowns = {
         "applications": _share_items(
@@ -798,7 +927,22 @@ def advertising(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: P
                 for k, v in ad.by_app.items()
             },
         ),
+        "networks": _share_items(
+            {
+                k: (SOURCE_LABELS.get(k, k), v[2], adp.by_network.get(k, [0, 0, 0])[2])
+                for k, v in ad.by_network.items()
+            },
+            extra={
+                k: {
+                    "impressions": v[0],
+                    "clicks": None if k in NO_CLICK_SOURCES else v[1],
+                    "ecpm": (v[2] / v[0] * 1000) if v[0] else None,
+                }
+                for k, v in ad.by_network.items()
+            },
+        ),
     }
+    mediation = any(k in ad.by_network for k in ("applovin_max", "levelplay"))
     return AnalyticsResponse(
         period=period_out(preset, p, g),
         currency=ws.currency,
@@ -806,7 +950,117 @@ def advertising(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: P
         kpis=kpis,
         series=series,
         breakdowns=breakdowns,
-        assumptions=ASSUMPTIONS_ADS,
+        assumptions=[*ASSUMPTIONS_ADS, *([ASSUMPTION_MEDIATION] if mediation else [])],
+    )
+
+
+def ad_spend(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Period, g: Granularity):
+    """Net revenue next to what was paid to bring users in, per channel, application and campaign."""
+    prev = p.previous()
+    rev, rev_prev = load_revenue(db, scope, p), load_revenue(db, scope, prev)
+    sp, sp_prev = load_spend(db, scope, p), load_spend(db, scope, prev)
+    apps = repo.app_names(db, ws.id)
+    campaigns = repo.campaigns(db, ws.id)
+    roas, roas_prev = (
+        safe_div(rev.total.net, sp.total.spend),
+        safe_div(rev_prev.total.net, sp_prev.total.spend),
+    )
+    kpis = [
+        *_spend_kpis(rev, rev_prev, sp, sp_prev, p),
+        Kpi(
+            key="net_revenue",
+            label="Net Revenue",
+            unit="money",
+            value=rev.total.net,
+            previous=rev_prev.total.net,
+            change_pct=pct_change(rev.total.net, rev_prev.total.net),
+            spark=_spark({d: t.net for d, t in rev.by_day.items()}, p),
+        ),
+        Kpi(
+            key="roas",
+            label="Blended ROAS",
+            unit="percent",
+            value=roas,
+            previous=roas_prev,
+            change_pct=None if roas is None or roas_prev is None else roas - roas_prev,
+        ),
+        Kpi(
+            key="ad_installs",
+            label="Installs from Ads",
+            unit="count",
+            value=sp.total.installs,
+            previous=sp_prev.total.installs,
+            change_pct=pct_change(sp.total.installs, sp_prev.total.installs),
+        ),
+        Kpi(
+            key="cpi",
+            label="Cost per Install",
+            unit="money",
+            value=sp.total.cpi,
+            previous=sp_prev.total.cpi,
+            change_pct=pct_change(sp.total.cpi, sp_prev.total.cpi),
+        ),
+    ]
+    net_b = _bucketize({d: t.net for d, t in rev.by_day.items()}, p, g)
+    spend_b = _bucketize(sp.by_day, p, g)
+    series = [
+        SeriesPoint(bucket=b, values={"net": net_b[b], "spend": spend_b[b], "after": net_b[b] - spend_b[b]})
+        for b in net_b
+    ]
+
+    def detail(t: SpendTotals) -> dict:
+        return {"impressions": t.impressions, "clicks": t.clicks, "installs": t.installs, "cpi": t.cpi}
+
+    app_ids = [a for a in {*rev.by_app, *sp.by_app} if a is None or rev.by_app[a].net or sp.by_app[a].spend]
+    app_items = {}
+    app_extra = {}
+    for a in app_ids:
+        net, spent = (rev.by_app[a].net if a is not None else 0), sp.by_app[a].spend
+        app_items[str(a or 0)] = (
+            _app_label(apps, a) if a is not None else "Unassigned",
+            spent,
+            sp_prev.by_app[a].spend,
+        )
+        app_extra[str(a or 0)] = {
+            **detail(sp.by_app[a]),
+            "net": net,
+            "after": net - spent,
+            "roas": safe_div(net, spent),
+            "color": apps[a].color if a in apps else None,
+        }
+    breakdowns = {
+        "channels": _share_items(
+            {k: (k, v.spend, sp_prev.by_channel[k].spend) for k, v in sp.by_channel.items()},
+            extra={k: detail(v) for k, v in sp.by_channel.items()},
+        ),
+        "applications": _share_items(app_items, extra=app_extra),
+        "campaigns": _share_items(
+            {
+                str(k): (campaigns[k].name, v.spend, sp_prev.by_campaign[k].spend)
+                for k, v in sp.by_campaign.items()
+                if k in campaigns
+            },
+            extra={
+                str(k): {
+                    **detail(v),
+                    "channel": campaigns[k].channel,
+                    "provider": campaigns[k].provider,
+                    "application_id": campaigns[k].application_id,
+                }
+                for k, v in sp.by_campaign.items()
+                if k in campaigns
+            },
+        ),
+        "waterfall": spend_waterfall(rev.total, sp.total.spend),
+    }
+    return AnalyticsResponse(
+        period=period_out(preset, p, g),
+        currency=ws.currency,
+        status=_status(db, scope, bool(sp.total.spend)),
+        kpis=kpis,
+        series=_no_data_before(series, repo.first_data_day(db, scope), g),
+        breakdowns=breakdowns,
+        assumptions=ASSUMPTIONS_SPEND,
     )
 
 

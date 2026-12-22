@@ -8,8 +8,15 @@ from app.integrations.base import (
 )
 from app.integrations.providers import (
     AdMobAdapter,
+    AppleAdsAdapter,
+    AppLovinMaxAdapter,
     AppStoreConnectAdapter,
+    GoogleAdsAdapter,
     GooglePlayConsoleAdapter,
+    LemonSqueezyAdapter,
+    LevelPlayAdapter,
+    MetaAdsAdapter,
+    PaddleAdapter,
     RevenueCatAdapter,
     StripeAdapter,
 )
@@ -23,6 +30,13 @@ REGISTRY: dict[str, ProviderAdapter] = {
         AdMobAdapter(),
         RevenueCatAdapter(),
         StripeAdapter(),
+        PaddleAdapter(),
+        LemonSqueezyAdapter(),
+        AppleAdsAdapter(),
+        GoogleAdsAdapter(),
+        MetaAdsAdapter(),
+        AppLovinMaxAdapter(),
+        LevelPlayAdapter(),
     )
 }
 

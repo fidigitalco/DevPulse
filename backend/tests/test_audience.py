@@ -46,7 +46,7 @@ def _new_app(c, name="SDK App") -> tuple[int, str]:
     return app_id, sdk["ingest_key"]
 
 
-def test_free_plan_shows_one_application(client):
+def test_free_plan_shows_two_applications(client):
     whole = client.get("/api/analytics/dashboard").json()
     integrations = client.get("/api/integrations").json()
     assert not any(a["locked"] for a in client.get("/api/applications").json())
@@ -54,17 +54,18 @@ def test_free_plan_shows_one_application(client):
     apps = client.get("/api/applications").json()
     opened = [a for a in apps if not a["locked"]]
     locked = [a for a in apps if a["locked"]]
-    assert len(opened) == 1 and len(locked) > 1
+    assert len(opened) == 2 and len(locked) > 1
     assert all(a["revenue_30d_minor"] == 0 and a["active_subscriptions"] == 0 for a in locked)
     assert client.get(f"/api/applications/{locked[0]['id']}").json()["locked"] is True
-    # Without a filter the dashboard is the free application's, not the whole workspace's.
+    # Without a filter the dashboard adds up the free applications, not the whole workspace.
     free = client.get("/api/analytics/dashboard").json()
-    one = client.get("/api/analytics/dashboard", params={"app_id": opened[0]["id"]}).json()
-    assert free["kpis"] == one["kpis"] != whole["kpis"]
+    parts = [client.get("/api/analytics/dashboard", params={"app_id": a["id"]}).json() for a in opened]
+    gross = [next(k["value"] for k in d["kpis"] if k["key"] == "total_revenue") for d in (free, *parts)]
+    assert gross[0] == gross[1] + gross[2] > 0 and free["kpis"] != whole["kpis"]
     assert client.get("/api/analytics/dashboard", params={"app_id": locked[0]["id"]}).status_code == 402
     assert client.get(f"/api/analytics/applications/{locked[0]['id']}").status_code == 402
     assert client.get(f"/api/analytics/applications/{opened[0]['id']}").status_code == 200
-    for page in ("revenue", "subscriptions", "advertising", "insights"):
+    for page in ("revenue", "subscriptions", "advertising", "ad-spend", "insights"):
         assert client.get(f"/api/analytics/{page}").status_code == 402, page
     assert client.get("/api/integrations").status_code == 200 and integrations
 
@@ -323,6 +324,7 @@ def test_billing_webhook_sets_plan(client, anon, monkeypatch):
 def test_prices_and_checkout(client, monkeypatch):
     cfg = get_settings()
     monkeypatch.setattr(cfg, "pro_price_monthly", 1900)
+    monkeypatch.setattr(cfg, "pro_price_yearly", 0)
     assert client.get("/api/billing/prices").json() == [
         {"interval": "month", "amount": 1900, "currency": "USD"}
     ]

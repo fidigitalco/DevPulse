@@ -1,5 +1,5 @@
-"""In-process background jobs: daily live sync, FX refresh, anomaly alerts, weekly digests and the
-SDK data retention purge.
+"""In-process background jobs: daily live sync, FX refresh, anomaly alerts, weekly digests, daily
+reports to Telegram / Slack / Discord and the SDK data retention purge.
 
 Runs inside the API process (asyncio task started in the FastAPI lifespan), checking every
 ``TICK_SECONDS`` what is due. Blocking work runs in a worker thread with its own DB session.
@@ -25,11 +25,12 @@ TICK_SECONDS = 15 * 60
 def run_jobs_once() -> dict:
     """One scheduler pass (also used by the CLI). Every job is independent and failure-tolerant."""
     from app.currency import latest_rate_day, refresh_rates
+    from app.services.channels import send_due_reports
     from app.services.notify import check_anomalies, send_weekly_digest
     from app.services.sync import sync_all_due
 
     cfg = get_settings()
-    report = {"fx": None, "synced": 0, "failed": 0, "alerts": 0, "digests": 0, "purged": 0}
+    report = {"fx": None, "synced": 0, "failed": 0, "alerts": 0, "digests": 0, "reports": 0, "purged": 0}
     with SessionLocal() as db:
         if cfg.fx_refresh_enabled and latest_rate_day(db) != date.today():
             try:
@@ -59,6 +60,7 @@ def run_jobs_once() -> dict:
                 if any(r.status == "succeeded" for r in runs):
                     report["alerts"] += check_anomalies(db, ws)
                 report["digests"] += int(send_weekly_digest(db, ws))
+                report["reports"] += send_due_reports(db, ws)
             except Exception:  # noqa: BLE001
                 db.rollback()
                 log.exception("notification jobs failed for workspace %s", ws.id)

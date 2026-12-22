@@ -17,7 +17,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.currency import Converter
-from app.models import AdMetric, Application, DailyAnalytics, Integration, RevenueRecord, SubscriptionSnapshot
+from app.models import (
+    AdCampaign,
+    AdMetric,
+    AdSpend,
+    Application,
+    DailyAnalytics,
+    Integration,
+    RevenueRecord,
+    SubscriptionSnapshot,
+)
+
+MANUAL = "manual"  # AdCampaign.provider of spend entered by hand or imported from a file
 
 # "error" = a live integration whose latest sync failed; its earlier data is still valid.
 ACTIVE_STATUSES = ("demo", "connected", "error")
@@ -27,7 +38,9 @@ ACTIVE_STATUSES = ("demo", "connected", "error")
 class Scope:
     workspace_id: int
     providers: frozenset[str]
-    app_id: int | None = None
+    app_id: int | None = None  # one application chosen by the user
+    # The applications the plan lets the workspace see; None = all of them.
+    app_ids: frozenset[int] | None = None
     currency: str = "USD"
     # Active providers whose data is demo data (status "demo").
     demo_providers: frozenset[str] = frozenset()
@@ -37,6 +50,14 @@ class Scope:
         if "c" not in self._fx:
             self._fx["c"] = Converter(db, self.currency)
         return self._fx["c"]
+
+    def only_apps(self, stmt, column):
+        """Limit a statement to the chosen application and to the ones the plan includes."""
+        if self.app_id is not None:
+            stmt = stmt.where(column == self.app_id)
+        if self.app_ids is not None:
+            stmt = stmt.where(column.in_(self.app_ids))
+        return stmt
 
     @property
     def is_demo(self) -> bool:
@@ -63,11 +84,18 @@ def demo_providers(db: Session, workspace_id: int) -> frozenset[str]:
     )
 
 
-def make_scope(db: Session, workspace_id: int, currency: str, app_id: int | None = None) -> Scope:
+def make_scope(
+    db: Session,
+    workspace_id: int,
+    currency: str,
+    app_id: int | None = None,
+    app_ids: frozenset[int] | None = None,
+) -> Scope:
     return Scope(
         workspace_id=workspace_id,
         providers=active_providers(db, workspace_id),
         app_id=app_id,
+        app_ids=app_ids,
         currency=currency,
         demo_providers=demo_providers(db, workspace_id),
     )
@@ -80,9 +108,7 @@ def _apply(stmt, model, scope: Scope, day_col, start: date, end: date):
         day_col >= start,
         day_col <= end,
     )
-    if scope.app_id is not None:
-        stmt = stmt.where(model.application_id == scope.app_id)
-    return stmt
+    return scope.only_apps(stmt, model.application_id)
 
 
 def revenue_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
@@ -109,24 +135,51 @@ def revenue_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
 
 
 def ad_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
-    """(day, application_id, impressions, clicks, earnings), earnings in the scope currency."""
+    """(day, application_id, provider, impressions, clicks, earnings), earnings in the scope currency."""
     m = AdMetric
     stmt = select(
         m.day,
         m.application_id,
+        m.provider,
         m.currency,
         func.sum(m.impressions),
         func.sum(m.clicks),
         func.sum(m.earnings_minor),
-    ).group_by(m.day, m.application_id, m.currency)
+    ).group_by(m.day, m.application_id, m.provider, m.currency)
     fx = scope.converter(db)
     out: dict[tuple, list[int]] = defaultdict(lambda: [0, 0, 0])
-    for day, app_id, cur, imp, clk, earn in db.execute(_apply(stmt, m, scope, m.day, start, end)):
-        agg = out[(day, app_id)]
+    for day, app_id, provider, cur, imp, clk, earn in db.execute(_apply(stmt, m, scope, m.day, start, end)):
+        agg = out[(day, app_id, provider)]
         agg[0] += int(imp or 0)
         agg[1] += int(clk or 0)
         agg[2] += fx.convert(int(earn or 0), cur, day)
     return [(*k, *v) for k, v in out.items()]
+
+
+def spend_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
+    """(day, campaign_id, application_id, channel, spend, impressions, clicks, installs), spend in the
+    scope currency. Spend entered by hand does not belong to an integration, so it always counts."""
+    c, s = AdCampaign, AdSpend
+    stmt = (
+        select(
+            s.day, s.campaign_id, c.application_id, c.channel, s.currency,
+            s.spend_minor, s.impressions, s.clicks, s.installs,
+        )
+        .join(c, c.id == s.campaign_id)
+        .where(
+            s.workspace_id == scope.workspace_id,
+            c.provider.in_(scope.providers | {MANUAL}),
+            s.day >= start,
+            s.day <= end,
+        )
+    )  # fmt: skip
+    fx = scope.converter(db)
+    return [
+        (day, cid, app_id, channel, fx.convert(int(spend), cur, day), int(imp), int(clk), int(inst))
+        for day, cid, app_id, channel, cur, spend, imp, clk, inst in db.execute(
+            scope.only_apps(stmt, c.application_id)
+        )
+    ]
 
 
 def subscription_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
@@ -184,8 +237,7 @@ def first_data_day(db: Session, scope: Scope) -> date | None:
         stmt = select(func.min(col)).where(
             model.workspace_id == scope.workspace_id, model.provider.in_(scope.providers)
         )
-        if scope.app_id is not None:
-            stmt = stmt.where(model.application_id == scope.app_id)
+        stmt = scope.only_apps(stmt, model.application_id)
         if (d := db.scalar(stmt)) is not None:
             days.append(d)
     return min(days, default=None)
@@ -196,8 +248,13 @@ def data_bounds(db: Session, scope: Scope) -> tuple[date | None, date | None]:
     stmt = select(func.min(m.day), func.max(m.day)).where(
         m.workspace_id == scope.workspace_id, m.provider.in_(scope.providers)
     )
+    stmt = scope.only_apps(stmt, m.application_id)
     return tuple(db.execute(stmt).one())  # type: ignore[return-value]
 
 
 def app_names(db: Session, workspace_id: int) -> dict[int, Application]:
     return {a.id: a for a in db.scalars(select(Application).where(Application.workspace_id == workspace_id))}
+
+
+def campaigns(db: Session, workspace_id: int) -> dict[int, AdCampaign]:
+    return {c.id: c for c in db.scalars(select(AdCampaign).where(AdCampaign.workspace_id == workspace_id))}
