@@ -310,7 +310,7 @@ const en: HelpContent = {
       title: 'Premium users',
       pro: true,
       what: 'Who pays, who is on a trial and whose access ends soon.',
-      contains: ['Paying, trial and granted users', 'Access ending soon', 'Conversion from free'],
+      contains: ['Paying, trial and granted users', 'Access ending soon', 'Paid conversion: store subscribers only, trials and granted access not counted'],
       data: [
         {
           source: 'DevPulse SDK',

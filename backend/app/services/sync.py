@@ -520,7 +520,9 @@ def sync_window(integration: Integration, today: date | None = None) -> tuple[da
     today = today or date.today()
     last_ok = next((r for r in integration.sync_runs if r.status == "succeeded" and not r.is_demo), None)
     if last_ok is None or integration.backfill_requested:
-        return today - timedelta(days=get_settings().initial_backfill_days - 1), today
+        adapter = REGISTRY.get(integration.provider)
+        days = max(get_settings().initial_backfill_days, getattr(adapter, "initial_backfill_days", None) or 0)
+        return today - timedelta(days=days - 1), today
     return min(last_ok.started_at.date(), today) - timedelta(days=REVISION_DAYS), today
 
 

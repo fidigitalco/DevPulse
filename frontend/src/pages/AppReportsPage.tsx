@@ -212,7 +212,9 @@ function Section({ section: s, label }: { section: ReportSection; label: (l: App
     )
   }
   if (s.type === 'bars') {
-    const total = s.items.reduce((n, x) => n + (x.value || 0), 0)
+    // A funnel's steps are shares of its first step (31 → 19 → 4 → 1 is 100/61/13/3%); other bars
+    // are parts of one whole.
+    const total = s.funnel ? s.items[0]?.value || 0 : s.items.reduce((n, x) => n + (x.value || 0), 0)
     const max = Math.max(0, ...s.items.map((x) => x.value || 0))
     return (
       <Card>

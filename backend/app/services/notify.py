@@ -224,7 +224,7 @@ def send_weekly_digest(db: Session, ws: Workspace, today: date | None = None, fo
         return False
     _scope, ctx = _week_context(db, ws, today)
     rev, prev = ctx.revenue.total, ctx.revenue_prev.total
-    change = f"{(rev.gross - prev.gross) / prev.gross * 100:+.1f}%" if prev.gross else "—"
+    change = f"{(rev.gross - prev.gross) / prev.gross * 100:+,.1f}%" if prev.gross else "—"
     ok = _send_to_owner(
         db,
         ws.id,

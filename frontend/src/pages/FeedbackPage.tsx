@@ -102,9 +102,18 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
   const [remove, setRemove] = useState<FeedbackItem | null>(null)
   const res = useApi(() => api.feedback({ appId, status, category }), [appId, status, category, dataVersion, version])
   const d = res.data
-  // The sidebar badge also counts feedback kept by apps' own admin connectors; point to them here.
-  const badge = useApi(() => (appId ? Promise.resolve(undefined) : api.feedbackBadge()), [appId, version])
-  const elsewhere = badge.data?.apps ?? []
+  // "All apps" also lists the feedback apps keep on their own servers (admin connector), so this
+  // list and the sidebar badge count the same "new" items.
+  const connected = useApi(() => (appId ? Promise.resolve(undefined) : api.connectedFeedback(status, category)), [appId, status, category, dataVersion, version])
+  const apps = (connected.data?.apps ?? []).map((a) => ({
+    ...a,
+    // A status or category a connector does not know must not fall back to "everything".
+    items: a.items.filter((g) => (!status || g.status === status) && (!category || g.category === category)),
+  }))
+  const extra = (s: string) => apps.reduce((n, a) => n + (Number(a.counts[s]) || 0), 0)
+  const count = (s: FeedbackStatus) => (d ? ` · ${d.counts[s] + extra(s)}` : '')
+  const [open, setOpen] = useState<string | null>(null)
+  const [removeApp, setRemoveApp] = useState<{ appId: number; g: AppFeedbackGroup } | null>(null)
   const act = useChanged(() => {
     setVersion((v) => v + 1)
     onChanged()
@@ -118,9 +127,9 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
           value={status || 'all'}
           onChange={(v) => setStatus(v === 'all' ? '' : (v as FeedbackStatus))}
           options={[
-            { value: 'new', label: `${t('feedback.st.new')}${d ? ` · ${d.counts.new}` : ''}` },
-            { value: 'in_progress', label: `${t('feedback.st.in_progress')}${d ? ` · ${d.counts.in_progress}` : ''}` },
-            { value: 'resolved', label: `${t('feedback.st.resolved')}${d ? ` · ${d.counts.resolved}` : ''}` },
+            { value: 'new', label: `${t('feedback.st.new')}${count('new')}` },
+            { value: 'in_progress', label: `${t('feedback.st.in_progress')}${count('in_progress')}` },
+            { value: 'resolved', label: `${t('feedback.st.resolved')}${count('resolved')}` },
             { value: 'all', label: t('feedback.all') },
           ]}
         />
@@ -141,18 +150,6 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
           </span>
         )}
       </div>
-      {elsewhere.length > 0 && (
-        <ul className="divide-y divide-border border-b border-border bg-accent/5">
-          {elsewhere.map((a) => (
-            <li key={a.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
-              <span className="text-fg">{t('feedback.inApp', { app: a.name, n: a.new })}</span>
-              <Button size="sm" onClick={() => setAppId(a.id)}>
-                {t('feedback.openApp')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
       {res.error && !d ? (
         <ErrorState error={res.error} onRetry={res.reload} />
       ) : !d ? (
@@ -161,48 +158,91 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
             <Skeleton key={i} className="h-20" />
           ))}
         </div>
-      ) : d.items.length === 0 ? (
-        <EmptyState icon={<MessageSquare className="h-4 w-4" />} title={t('feedback.emptyTitle')} description={t('feedback.emptyBody')} className="py-14" />
+      ) : d.items.length === 0 && apps.every((a) => !a.error && a.items.length === 0) ? (
+        connected.loading ? (
+          <div className="p-4">
+            <Skeleton className="h-20" />
+          </div>
+        ) : (
+          <EmptyState icon={<MessageSquare className="h-4 w-4" />} title={t('feedback.emptyTitle')} description={t('feedback.emptyBody')} className="py-14" />
+        )
       ) : (
-        <ul className="divide-y divide-border">
-          {d.items.map((f) => (
-            <li key={f.id} className="flex gap-4 p-4">
-              <div className="min-w-0 flex-1">
-                <div className="mb-1.5 flex flex-wrap items-center gap-2 text-2xs text-subtle">
-                  <Badge tone={TONE[f.category] ?? 'neutral'}>{t(`feedback.cat.${f.category}`)}</Badge>
-                  <Repeats count={f.count} first={formatDateTime(f.first_at)} />
-                  {f.rating && <Stars n={f.rating} />}
-                  <span className="font-medium text-muted">{f.user || f.email || t('feedback.anonymous')}</span>
-                  <span>·</span>
-                  <span>{f.application}</span>
-                  {f.app_version && <span>· {f.platform} {f.app_version}</span>}
-                  <span>· {formatDateTime(f.created_at)}</span>
+        <>
+          {apps
+            .filter((a) => a.error || a.items.length > 0)
+            .map((a) => (
+              <section key={a.id} className="border-b border-border">
+                <div className="flex items-center justify-between gap-3 bg-accent/5 px-4 py-2 text-[13px]">
+                  <span className="font-medium text-fg">
+                    {a.name}
+                    <span className="ms-2 text-2xs font-normal text-subtle">{t('feedback.groupsCount', { n: formatNumber(a.items.length) })}</span>
+                  </span>
+                  <Button size="sm" onClick={() => setAppId(a.id)}>
+                    {t('feedback.openApp')}
+                  </Button>
                 </div>
-                <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-fg">{f.message}</p>
-                {f.email && (
-                  <a href={`mailto:${f.email}`} className="mt-1 inline-block text-2xs text-accent hover:underline">
-                    {f.email}
-                  </a>
+                {a.error ? (
+                  <p className="px-4 py-3 text-xs text-neg">{a.error}</p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {a.items.map((g) => {
+                      const key = `${a.id}:${g.id}`
+                      return (
+                        <AppGroupRow
+                          key={key}
+                          appId={a.id}
+                          g={g}
+                          expanded={open === key}
+                          onToggle={() => setOpen(open === key ? null : key)}
+                          act={act}
+                          onRemove={() => setRemoveApp({ appId: a.id, g })}
+                        />
+                      )
+                    })}
+                  </ul>
                 )}
-              </div>
-              <div className="flex shrink-0 items-start gap-1.5">
-                <Select
-                  aria-label={t('feedback.status')}
-                  value={f.status}
-                  onChange={(e) => act(() => api.bulkFeedback(f.ids, e.target.value as FeedbackStatus), t('feedback.updated'))}
-                  className="h-7 w-32 text-xs"
-                >
-                  <option value="new">{t('feedback.st.new')}</option>
-                  <option value="in_progress">{t('feedback.st.in_progress')}</option>
-                  <option value="resolved">{t('feedback.st.resolved')}</option>
-                </Select>
-                <Button size="sm" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setRemove(f)}>
-                  {f.count > 1 ? `(${f.count})` : ''}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+              </section>
+            ))}
+          <ul className="divide-y divide-border">
+            {d.items.map((f) => (
+              <li key={f.id} className="flex gap-4 p-4">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2 text-2xs text-subtle">
+                    <Badge tone={TONE[f.category] ?? 'neutral'}>{t(`feedback.cat.${f.category}`)}</Badge>
+                    <Repeats count={f.count} first={formatDateTime(f.first_at)} />
+                    {f.rating && <Stars n={f.rating} />}
+                    <span className="font-medium text-muted">{f.user || f.email || t('feedback.anonymous')}</span>
+                    <span>·</span>
+                    <span>{f.application}</span>
+                    {f.app_version && <span>· {f.platform} {f.app_version}</span>}
+                    <span>· {formatDateTime(f.created_at)}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-fg">{f.message}</p>
+                  {f.email && (
+                    <a href={`mailto:${f.email}`} className="mt-1 inline-block text-2xs text-accent hover:underline">
+                      {f.email}
+                    </a>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-start gap-1.5">
+                  <Select
+                    aria-label={t('feedback.status')}
+                    value={f.status}
+                    onChange={(e) => act(() => api.bulkFeedback(f.ids, e.target.value as FeedbackStatus), t('feedback.updated'))}
+                    className="h-7 w-32 text-xs"
+                  >
+                    <option value="new">{t('feedback.st.new')}</option>
+                    <option value="in_progress">{t('feedback.st.in_progress')}</option>
+                    <option value="resolved">{t('feedback.st.resolved')}</option>
+                  </Select>
+                  <Button size="sm" icon={<Trash2 className="h-3.5 w-3.5" aria-hidden />} onClick={() => setRemove(f)}>
+                    {f.count > 1 ? `(${f.count})` : ''}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <ConfirmDialog
         open={remove !== null}
@@ -214,6 +254,18 @@ function NativeFeedback({ onChanged }: { onChanged: () => void }) {
           if (!remove) return
           await act(() => api.bulkFeedback(remove.ids), t('feedback.deleted'))
           setRemove(null)
+        }}
+      />
+      <ConfirmDialog
+        open={removeApp !== null}
+        onClose={() => setRemoveApp(null)}
+        title={t('feedback.deleteTitle', { n: removeApp?.g.count ?? 1 })}
+        description={t('feedback.deleteBody')}
+        confirmLabel={t('feedback.delete')}
+        onConfirm={async () => {
+          if (!removeApp) return
+          await act(() => api.appFeedbackDelete(removeApp.appId, removeApp.g.ids), t('feedback.deleted'))
+          setRemoveApp(null)
         }}
       />
     </Card>
@@ -284,82 +336,17 @@ function AppFeedbackView({ appId }: { appId: number }) {
         <EmptyState icon={<MessageSquare className="h-4 w-4" />} title={t('feedback.emptyTitle')} description={t('feedback.emptyBody')} className="py-14" />
       ) : (
         <ul className="divide-y divide-border">
-          {groups.map((g) => {
-            const expanded = open === g.id
-            const n = g.count > 1 ? ` (${g.count})` : ''
-            return (
-              <li key={g.id} className="p-4">
-                <div className="flex gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-medium text-fg">
-                    {(g.user || g.email || '?').charAt(0).toUpperCase()}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
-                      <span className="text-[13px] font-medium text-fg">{g.user || t('feedback.anonymous')}</span>
-                      {g.email && (
-                        <a href={`mailto:${g.email}`} className="text-accent hover:underline">
-                          {g.email}
-                        </a>
-                      )}
-                      <Badge tone={TONE[g.category] ?? 'neutral'}>{tx(`feedback.cat.${g.category}`, g.category)}</Badge>
-                      <Badge tone={STATUS_TONE[g.status] ?? 'neutral'}>{tx(`feedback.st.${g.status}`, g.status)}</Badge>
-                      <Repeats count={g.count} first={g.first_at} />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOpen(expanded ? null : g.id)}
-                      className={`mt-1.5 block w-full text-start text-[13px] leading-relaxed text-fg ${expanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}
-                    >
-                      {g.message}
-                    </button>
-                    <div className="mt-1 text-2xs text-subtle">
-                      {g.created_at}
-                      {g.count > 1 && ` · ${t('feedback.firstOn', { date: g.first_at })}`}
-                    </div>
-                    {g.screenshots.length > 0 && (
-                      <div className="mt-2">
-                        <div className="mb-1 flex items-center gap-1 text-2xs text-subtle">
-                          <ImageIcon className="h-3 w-3" aria-hidden />
-                          {t('feedback.screenshots', { n: g.screenshots.length })}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {g.screenshots.map((src) => (
-                            <a key={src} href={src} target="_blank" rel="noreferrer">
-                              <img src={src} alt="" loading="lazy" className="h-24 w-24 rounded-md border border-border object-cover" />
-                            </a>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {g.status === 'new' && (
-                        <ActionButton title={t('feedback.markReadHint')} onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'read'), t('feedback.updated'))}>
-                          {t('feedback.markRead')}
-                        </ActionButton>
-                      )}
-                      {g.status !== 'resolved' ? (
-                        <ActionButton onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'resolved'), t('feedback.updated'))}>
-                          {t('feedback.resolve')}
-                          {n}
-                        </ActionButton>
-                      ) : (
-                        <ActionButton
-                          icon={<RotateCcw className="h-3 w-3" aria-hidden />}
-                          onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'new'), t('feedback.updated'))}
-                        >
-                          {t('feedback.reopen')}
-                        </ActionButton>
-                      )}
-                      <ActionButton icon={<Trash2 className="h-3 w-3" aria-hidden />} onClick={() => setRemove(g)}>
-                        {t('feedback.delete')}
-                        {n}
-                      </ActionButton>
-                    </div>
-                  </div>
-                </div>
-              </li>
-            )
-          })}
+          {groups.map((g) => (
+            <AppGroupRow
+              key={g.id}
+              appId={appId}
+              g={g}
+              expanded={open === g.id}
+              onToggle={() => setOpen(open === g.id ? null : g.id)}
+              act={act}
+              onRemove={() => setRemove(g)}
+            />
+          ))}
         </ul>
       )}
       <ConfirmDialog
@@ -375,6 +362,95 @@ function AppFeedbackView({ appId }: { appId: number }) {
         }}
       />
     </Card>
+  )
+}
+
+/** One group of the app's own feedback, with the same actions as the app's admin panel. */
+function AppGroupRow({
+  appId,
+  g,
+  expanded,
+  onToggle,
+  act,
+  onRemove,
+}: {
+  appId: number
+  g: AppFeedbackGroup
+  expanded: boolean
+  onToggle: () => void
+  act: (fn: () => Promise<unknown>, msg: string) => Promise<void>
+  onRemove: () => void
+}) {
+  const { t, tx } = useT()
+  const n = g.count > 1 ? ` (${g.count})` : ''
+  return (
+    <li className="p-4">
+      <div className="flex gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-medium text-fg">
+          {(g.user || g.email || '?').charAt(0).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-subtle">
+            <span className="text-[13px] font-medium text-fg">{g.user || t('feedback.anonymous')}</span>
+            {g.email && (
+              <a href={`mailto:${g.email}`} className="text-accent hover:underline">
+                {g.email}
+              </a>
+            )}
+            <Badge tone={TONE[g.category] ?? 'neutral'}>{tx(`feedback.cat.${g.category}`, g.category)}</Badge>
+            <Badge tone={STATUS_TONE[g.status] ?? 'neutral'}>{tx(`feedback.st.${g.status}`, g.status)}</Badge>
+            <Repeats count={g.count} first={g.first_at} />
+          </div>
+          <button
+            type="button"
+            onClick={onToggle}
+            className={`mt-1.5 block w-full text-start text-[13px] leading-relaxed text-fg ${expanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}
+          >
+            {g.message}
+          </button>
+          <div className="mt-1 text-2xs text-subtle">
+            {g.created_at}
+            {g.count > 1 && ` · ${t('feedback.firstOn', { date: g.first_at })}`}
+          </div>
+          {g.screenshots.length > 0 && (
+            <div className="mt-2">
+              <div className="mb-1 flex items-center gap-1 text-2xs text-subtle">
+                <ImageIcon className="h-3 w-3" aria-hidden />
+                {t('feedback.screenshots', { n: g.screenshots.length })}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {g.screenshots.map((src) => (
+                  <a key={src} href={src} target="_blank" rel="noreferrer">
+                    <img src={src} alt="" loading="lazy" className="h-24 w-24 rounded-md border border-border object-cover" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {g.status === 'new' && (
+              <ActionButton title={t('feedback.markReadHint')} onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'read'), t('feedback.updated'))}>
+                {t('feedback.markRead')}
+              </ActionButton>
+            )}
+            {g.status !== 'resolved' ? (
+              <ActionButton onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'resolved'), t('feedback.updated'))}>
+                {t('feedback.resolve')}
+                {n}
+              </ActionButton>
+            ) : (
+              <ActionButton icon={<RotateCcw className="h-3 w-3" aria-hidden />} onClick={() => act(() => api.appFeedbackStatus(appId, g.ids, 'new'), t('feedback.updated'))}>
+                {t('feedback.reopen')}
+              </ActionButton>
+            )}
+            <ActionButton icon={<Trash2 className="h-3 w-3" aria-hidden />} onClick={onRemove}>
+              {t('feedback.delete')}
+              {n}
+            </ActionButton>
+          </div>
+        </div>
+      </div>
+    </li>
   )
 }
 

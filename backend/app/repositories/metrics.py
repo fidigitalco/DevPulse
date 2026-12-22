@@ -167,6 +167,30 @@ def daily_rows(db: Session, scope: Scope, start: date, end: date) -> Sequence:
     return db.execute(_apply(stmt, m, scope, m.day, start, end)).all()
 
 
+def first_data_day(db: Session, scope: Scope) -> date | None:
+    """The first day any synced metric exists for the scope (workspace, active providers, app).
+
+    Before it nothing was loaded (a first sync only reaches back so far), so reports show those
+    buckets as "no data" instead of zeros."""
+    if not scope.providers:
+        return None
+    days = []
+    for model, col in (
+        (RevenueRecord, RevenueRecord.occurred_on),
+        (AdMetric, AdMetric.day),
+        (SubscriptionSnapshot, SubscriptionSnapshot.day),
+        (DailyAnalytics, DailyAnalytics.day),
+    ):
+        stmt = select(func.min(col)).where(
+            model.workspace_id == scope.workspace_id, model.provider.in_(scope.providers)
+        )
+        if scope.app_id is not None:
+            stmt = stmt.where(model.application_id == scope.app_id)
+        if (d := db.scalar(stmt)) is not None:
+            days.append(d)
+    return min(days, default=None)
+
+
 def data_bounds(db: Session, scope: Scope) -> tuple[date | None, date | None]:
     m = DailyAnalytics
     stmt = select(func.min(m.day), func.max(m.day)).where(

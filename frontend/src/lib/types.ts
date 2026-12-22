@@ -229,7 +229,8 @@ export interface Kpi {
 
 export interface SeriesPoint {
   bucket: string
-  values: Record<string, number>
+  /** null = no data: the bucket ends before the first synced day (not a real zero). */
+  values: Record<string, number | null>
 }
 
 export interface BreakdownItem {
@@ -422,7 +423,15 @@ export type ReportUnit = 'count' | 'bytes' | 'percent' | 'text'
 export type ReportSection =
   | { type: 'kpis'; items: { label: AppLabel; value: number | string; unit?: ReportUnit; sub?: AppLabel }[] }
   | { type: 'line'; title: AppLabel; points: { label: string; value: number }[] }
-  | { type: 'bars'; title: AppLabel; note?: AppLabel | null; unit?: ReportUnit; items: { label: AppLabel; value: number }[] }
+  | {
+      type: 'bars'
+      title: AppLabel
+      note?: AppLabel | null
+      unit?: ReportUnit
+      /** Steps of a funnel: each bar's share is of the first step, not of the sum of all bars. */
+      funnel?: boolean
+      items: { label: AppLabel; value: number }[]
+    }
   | { type: 'meter'; title: AppLabel; used: number; total: number; unit?: ReportUnit; note?: AppLabel | null }
   | {
       type: 'table'
@@ -504,7 +513,11 @@ export interface PremiumData {
   total_users: number
   premium_count: number
   non_premium: number
+  /** Paying store subscribers ÷ users (trials and granted access are not counted). */
   conversion: number | null
+  paying_count: number
+  /** Everyone with premium access (store + trial + granted) ÷ users. */
+  premium_share: number | null
   breakdown: { store: number; grant: number; trial: number }
   expiring_7d: number
   users: AppUser[]
@@ -573,6 +586,15 @@ export interface AppFeedback {
   items?: AppFeedbackGroup[]
   statuses?: string[]
   categories?: string[]
+}
+
+/** One app's connector feedback in the "All apps" list. */
+export interface ConnectedFeedbackApp {
+  id: number
+  name: string
+  error?: string
+  counts: Record<string, number>
+  items: AppFeedbackGroup[]
 }
 
 export interface FeedbackData {

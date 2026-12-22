@@ -160,7 +160,7 @@ const az: AdminText = {
   enable: "Blokdan çıxar",
   planTitle: "{name} üçün Pro",
   planBody:
-    "Bu iş sahəsi üçün İstifadəçilər, Premium, Mənbələr, Push, Rəylər, Çökmələr və Loglar açılır.",
+    "Bu iş sahəsi üçün İstifadəçilər, Premium, Mənbələr, Push, Rəylər, Çökmələr və Loqlar açılır.",
   planUntil: "Son ödənişli gün",
   month1: "1 ay",
   monthsN: "{n} ay",

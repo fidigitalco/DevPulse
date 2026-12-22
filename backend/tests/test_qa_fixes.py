@@ -61,7 +61,7 @@ def test_google_play_subscriptions_without_base_plan_are_counted():
     assert kinds == {"GPA.1": "subscription", "GPA.2": "subscription", "GPA.3": "purchase"}
     today = [s for s in res.subscriptions if s.day == TODAY]
     assert sum(s.active for s in today) == 2  # both monthly subscriptions are still running
-    assert sum(s.mrr_minor for s in today) == 598
+    assert sum(s.mrr_minor for s in today) == 254 + 299  # net of Google's fee (GPA.2 has no fee row)
     assert sum(s.new for s in res.subscriptions) == 2
     assert sum(a.new_customers for a in res.analytics) == 2
 
@@ -194,7 +194,9 @@ def test_duplicate_whose_link_and_creator_were_lost_is_merged(client, admob):
 
 
 def test_user_apps_are_never_merged(client, admob):
-    r = client.post("/api/applications", json={"name": "Cash Sort", "platforms": ["ios"], "category": "Games"})
+    r = client.post(
+        "/api/applications", json={"name": "Cash Sort", "platforms": ["ios"], "category": "Games"}
+    )
     mine = r.json()["id"]
     r = client.post(
         "/api/applications", json={"name": "CashSortPuzzle", "platforms": ["ios"], "category": "Games"}

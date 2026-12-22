@@ -3,7 +3,8 @@
 import hashlib
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -55,6 +56,30 @@ def local_naive(ts: datetime | None) -> datetime:
     if ts.tzinfo is not None:
         ts = ts.astimezone().replace(tzinfo=None)
     return min(ts, now)  # a device clock in the future must not reorder history
+
+
+def workspace_zone(name: str | None) -> tzinfo | None:
+    """The workspace's reporting time zone; None (the server's own) when it is not a valid zone."""
+    try:
+        return ZoneInfo(name) if name else None
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+
+
+def zone_day(ts: datetime, zone: tzinfo | None) -> date:
+    """The reporting day of a stored (naive, server-local) time in ``zone``."""
+    return ts.astimezone(zone).date() if zone is not None else ts.date()
+
+
+def zone_today(zone: tzinfo | None) -> date:
+    return datetime.now(zone).date() if zone is not None else date.today()
+
+
+def zone_day_start(day: date, zone: tzinfo | None) -> datetime:
+    """Midnight of ``day`` in ``zone`` as a stored (naive, server-local) time, for range filters."""
+    if zone is None:
+        return datetime.combine(day, time.min)
+    return datetime.combine(day, time.min, tzinfo=zone).astimezone().replace(tzinfo=None)
 
 
 def get_or_create_user(db: Session, app: Application, external_id: str, when: datetime) -> AppUser:

@@ -120,7 +120,7 @@ const az: LandingContent = {
       { title: 'Reklam', body: 'AdMob qazancı, göstərişlər, CTR və eCPM mağaza gəlirinin yanında: tam mənzərəni görürsən.' },
       { title: 'Sadə dildə təhlillər', body: '"Ləğvetmələr 18% artıb", "Vyntro-nun eCPM-i düşür". DevPulse hər dövrü əvvəlki ilə müqayisə edir və vacib olanı deyir.' },
       { title: 'Təkcə satışlar yox, istifadəçilər də', body: 'Kiçik SDK tətbiqindən kimin istifadə etdiyini, haradan gəldiyini, kimin ödədiyini və kimin sınaq müddətində olduğunu göstərir.' },
-      { title: 'Çökmələr, loglar, rəylər, push', body: 'Qruplaşdırılmış çökmələr, axtarışlı loglar, tətbiqdaxili rəylər və istənilən seqmentə push bildirişləri. Hamısı bir yerdə.' },
+      { title: 'Çökmələr, loqlar, rəylər, push', body: 'Qruplaşdırılmış çökmələr, axtarışlı loqlar, tətbiqdaxili rəylər və istənilən seqmentə push bildirişləri. Hamısı bir yerdə.' },
     ],
   },
   how: {
@@ -129,7 +129,7 @@ const az: LandingContent = {
     steps: [
       { title: 'Hesab yarat', body: 'İş sahən dörd nümunə tətbiqin demo məlumatları ilə açılır: hər səhifədə artıq baxmalı nəsə olur.' },
       { title: 'Yalnız oxuma açarlarını qoş', body: 'App Store Connect, Google Play, AdMob, RevenueCat və ya Stripe açarlarını yapışdır. İlk sinxronizasiya son 90 günü yükləyir.' },
-      { title: 'Daha çoxu lazım olanda SDK əlavə et', body: 'Bir faylı kopyala və ya adi HTTPS endpoint-ə müraciət et: istifadəçilər, mənbələr, çökmələr, loglar və rəylər açılır.' },
+      { title: 'Daha çoxu lazım olanda SDK əlavə et', body: 'Bir faylı kopyala və ya adi HTTPS endpoint-ə müraciət et: istifadəçilər, mənbələr, çökmələr, loqlar və rəylər açılır.' },
     ],
   },
   trust: {
@@ -139,7 +139,7 @@ const az: LandingContent = {
       'Yalnız oxuma açarları kifayətdir. Tam Stripe secret key-i qəsdən qəbul olunmur.',
       'Açarlar yoxlanılır, şifrələnmiş saxlanılır və heç vaxt brauzerə qaytarılmır.',
       'İstənilən Docker hostunda, Coolify və ya Dokploy-da işləyir. SQLite və ya PostgreSQL.',
-      'İstifadəçinin şəxsi məlumatları bir çağırışla silinir. Loglar və hadisələr avtomatik silinir.',
+      'İstifadəçinin şəxsi məlumatları bir çağırışla silinir. Loqlar və hadisələr avtomatik silinir.',
     ],
   },
   pricing: {
@@ -154,7 +154,7 @@ const az: LandingContent = {
     pro: {
       name: 'Pro',
       tagline: 'Pul və onun arxasındakı insanlar',
-      items: ['Pulsuz plandakı hər şey, bütün tətbiqlər üçün', 'Gəlir, Abunələr, Reklam', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loglar, Rəylər', 'Push bildirişləri', 'SDK məlumatları bütün planlarda toplanır'],
+      items: ['Pulsuz plandakı hər şey, bütün tətbiqlər üçün', 'Gəlir, Abunələr, Reklam', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loqlar, Rəylər', 'Push bildirişləri', 'SDK məlumatları bütün planlarda toplanır'],
       cta: 'Demo məlumatlarla sına',
       badge: 'Ən populyar',
     },

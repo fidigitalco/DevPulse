@@ -405,6 +405,32 @@ def test_activity_properties_show_and_sort(pro, anon):  # noqa: F811
     assert items[0]["external_id"] == "b"
 
 
+def test_all_apps_feedback_lists_connector_feedback(pro, anon, app_backend):  # noqa: F811
+    """QA: the badge said 1 new, "All apps" listed nothing while the app itself showed its reviews.
+    The "All apps" scope now lists every connector's feedback, and its "new" total is the badge's."""
+    app_id, _uid = _setup(pro, anon, app_backend, "All apps fb")
+    app_backend.feedback.append(
+        {"id": 7, "ids": [7], "count": 1, "user": "Vera", "user_id": 6, "email": "", "category": "feature",
+         "message": "Dark mode", "status": "read", "created_at": "17/12/2026 10:00",
+         "first_at": "17/12/2026 10:00", "screenshots": []}
+    )  # fmt: skip
+    every = pro.get("/api/feedback/connected").json()["apps"]
+    mine = next(a for a in every if a["id"] == app_id)
+    assert mine["name"] == "All apps fb" and len(mine["items"]) == 2
+    assert all(g["application_id"] == app_id and g["application"] == "All apps fb" for g in mine["items"])
+    new = pro.get("/api/feedback/connected", params={"status": "new"}).json()["apps"]
+    assert [g["message"] for g in next(a for a in new if a["id"] == app_id)["items"]] == ["It crashes"]
+    own = pro.get("/api/feedback", params={"status": "new"}).json()["counts"]["new"]
+    badge = pro.get("/api/feedback/badge").json()
+    assert badge["new"] == own + sum(int(a["counts"].get("new") or 0) for a in every)
+    # A connector that does not serve feedback is left out; one that fails says so.
+    app_backend.fail = (500, {"error": "db down"})
+    failed = next(a for a in pro.get("/api/feedback/connected").json()["apps"] if a["id"] == app_id)
+    assert failed["error"] == "db down" and failed["items"] == []
+    app_backend.fail = (404, {})
+    assert all(a["id"] != app_id for a in pro.get("/api/feedback/connected").json()["apps"])
+
+
 def test_app_logs(pro, anon, app_backend):  # noqa: F811
     app_id, _uid = _setup(pro, anon, app_backend, "Logs app")
     d = pro.get(f"/api/logs/app/{app_id}").json()

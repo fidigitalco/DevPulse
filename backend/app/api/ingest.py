@@ -25,6 +25,7 @@ from app.services.audience import (
     norm_platform,
     record_crash,
 )
+from app.services.redact import mask_data, mask_text
 
 router = APIRouter(prefix="/api/ingest/v1", tags=["ingest"])
 
@@ -261,9 +262,10 @@ def logs(body: LogsBody, app: IngestApp, db: DB) -> dict:
                 application_id=app.id,
                 app_user_id=user.id if user else None,
                 level=entry.level,
-                message=entry.message,
-                context=entry.context,
-                data=entry.data,
+                # Purchase / push tokens are never stored in clear (app.services.redact).
+                message=mask_text(entry.message),
+                context=mask_text(entry.context),
+                data=mask_data(entry.data),
                 platform=norm_platform(body.platform),
                 app_version=body.app_version,
                 occurred_at=local_naive(entry.ts),

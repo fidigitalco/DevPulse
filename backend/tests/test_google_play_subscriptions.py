@@ -94,7 +94,9 @@ def test_sdk_premium_end_days_turn_charges_into_subscriptions():
     kinds = {r.transaction_ref: r.kind for r in res.revenue}
     assert kinds == {"GPA.1": "subscription", "gpsales:GPA.2": "subscription", "gpsales:GPA.3": "purchase"}
     today = [s for s in res.subscriptions if s.day == TODAY]
-    assert sum(s.active for s in today) == 2 and sum(s.mrr_minor for s in today) == 598
+    assert (
+        sum(s.active for s in today) == 2 and sum(s.mrr_minor for s in today) == 299 + 254
+    )  # net: sales report fee estimated at 15%
     assert sum(s.new for s in res.subscriptions) == 2
     assert sum(a.new_customers for a in res.analytics) == 2
 
@@ -222,3 +224,63 @@ def test_sources_avg_sessions_counts_active_days(pro):  # noqa: F811
     # 3 (days) + 2 (days) + 5 (counter) + 1 = 11 sessions over 4 users.
     assert reels["avg_sessions"] == 2.8
     pro.delete(f"/api/applications/{app_id}")
+
+
+def test_mrr_is_net_of_googles_fee():
+    day = TODAY - timedelta(days=10)
+    res = _parse(
+        earnings=[
+            _earn("GPA.1", day, "Subscription"),
+            _earn("GPA.1", day, "Subscription", ttype="Google fee", amount="-0.45"),
+        ]
+    )
+    rev = next(r for r in res.revenue)
+    assert rev.amount_minor == 299 and rev.fee_minor == 45
+    assert next(s for s in res.subscriptions if s.day == TODAY).mrr_minor == 254
+
+
+def test_new_order_id_continuing_a_subscription_is_not_new_or_a_lapse():
+    """Google gave the same subscription a new order id when it renewed (QA 22.12): 1 new + 1 lapse before."""
+    d1 = TODAY - timedelta(days=45)
+    d2 = d1 + timedelta(days=31)  # the day after the first month ran out
+    res = _parse(
+        earnings=[
+            _earn("GPA.1", d1, "Subscription", **{"Base Plan ID": "monthly"}),
+            _earn("GPA.9", d2, "Subscription", **{"Base Plan ID": "monthly"}),
+        ]
+    )
+    assert sum(s.new for s in res.subscriptions) == 1  # only the first order
+    assert sum(s.cancellations for s in res.subscriptions) == 0
+    assert all(s.active == 1 for s in res.subscriptions if d1 <= s.day <= TODAY)
+
+
+def test_two_subscribers_of_the_same_product_stay_apart():
+    d1, d2 = TODAY - timedelta(days=20), TODAY - timedelta(days=12)
+    res = _parse(
+        earnings=[
+            _earn("GPA.1", d1, "Subscription", **{"Base Plan ID": "monthly"}),
+            _earn("GPA.2", d2, "Subscription", **{"Base Plan ID": "monthly"}),
+        ]
+    )
+    assert sum(s.new for s in res.subscriptions) == 2
+    assert next(s for s in res.subscriptions if s.day == TODAY).active == 2
+
+
+def test_product_title_is_not_the_app_name():
+    """Play's Product Title names the product; only the app title in parentheses names the app (QA 22.12)."""
+    day = TODAY - timedelta(days=5)
+    row = _earn("GPA.7", day, "inapp", "all_packs")
+    row.update({"Product Title": "All card packs (FlagFlip)", "Product id": "com.x.flagflip"})
+    plain = _earn("GPA.8", day, "inapp", "coins")
+    plain.update({"Product Title": "100 coins", "Product id": "com.x.coins"})
+    res = _parse(earnings=[row, plain])
+    assert res.apps["gp:com.x.flagflip"].name == "FlagFlip"
+    assert res.apps["gp:com.x.coins"].name == "com.x.coins"  # not "100 coins"
+
+
+def test_first_google_play_sync_loads_a_year():
+    """Six-month views showed Google Play months before the 90-day first sync as $0 (QA 22.12)."""
+    gp, other = Integration(provider="google_play_console"), Integration(provider="app_store_connect")
+    gp.sync_runs, other.sync_runs = [], []
+    assert live.sync_window(gp, TODAY)[0] == TODAY - timedelta(days=365)
+    assert live.sync_window(other, TODAY)[0] == TODAY - timedelta(days=89)

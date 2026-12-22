@@ -10,7 +10,8 @@ Definitions (also documented in docs/ANALYTICS.md):
                        they carry no additional commission.
 * Revenue growth     = (gross − previous gross) / previous gross.
 * Active subs        = active subscriptions at the end of the period.
-* MRR / ARR          = monthly recurring revenue at the end of the period / MRR × 12.
+* MRR / ARR          = monthly recurring revenue at the end of the period, net of store
+                       commission (App Store proceeds, Google Play after its fee) / MRR × 12.
 * Churn rate         = cancellations ÷ active subscriptions at the start of the period, scaled to 30 days.
 * ARPU               = average MRR ÷ average active subscriptions (monthly revenue per subscriber;
                        an annual payment counts as a twelfth per month, not all in one month).
@@ -50,7 +51,7 @@ ASSUMPTION_LIVE_FEES = (
     "taxes, so an App Store deduction can be larger than its 15% or 30% commission."
 )
 ASSUMPTIONS_SUBS = [
-    "Active subscriptions and MRR are end-of-period values.",
+    "Active subscriptions and MRR are end-of-period values. MRR is net of store commission.",
     "Churn rate = cancellations ÷ active subscriptions at the start of the period, scaled to 30 days.",
     "ARPU = average MRR ÷ average active subscriptions; annual plans count a twelfth per month.",
     "ARR = MRR × 12.",
@@ -302,6 +303,27 @@ def _spark(daily: dict[date, float], p: Period, mode: str = "sum") -> list[float
     return [round(v, 2) for v in _bucketize(daily, p, g, mode).values()]
 
 
+def _bucket_end(b: date, g: Granularity) -> date:
+    if g == "day":
+        return b
+    if g == "week":
+        return b + timedelta(days=6)
+    return (b.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+
+
+def _no_data_before(series: list[SeriesPoint], first: date | None, g: Granularity) -> list[SeriesPoint]:
+    """Buckets that end before the first synced day are unknown, not zero: every value is None.
+
+    A first sync loads a limited history (e.g. 90 days), so the earlier months of a 6-month view
+    would otherwise read as real $0.00 months. Totals and KPIs are unchanged."""
+    if first is None:
+        return series
+    for pt in series:
+        if _bucket_end(pt.bucket, g) < first:
+            pt.values = {k: None for k in pt.values}
+    return series
+
+
 def period_out(preset: str, p: Period, g: Granularity) -> PeriodOut:
     prev = p.previous()
     return PeriodOut(
@@ -423,7 +445,7 @@ def dashboard(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Per
         ),
     ]
 
-    series = _revenue_series(rev, p, g)
+    series = _no_data_before(_revenue_series(rev, p, g), repo.first_data_day(db, scope), g)
     breakdowns = {
         "sources": _share_items(
             {
@@ -548,7 +570,7 @@ def revenue(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: Perio
         currency=ws.currency,
         status=_status(db, scope, bool(t.gross)),
         kpis=kpis,
-        series=_revenue_series(rev, p, g),
+        series=_no_data_before(_revenue_series(rev, p, g), repo.first_data_day(db, scope), g),
         breakdowns=breakdowns,
         # Demo rates only describe demo data; live figures are what the stores deducted.
         assumptions=[*ASSUMPTIONS_REVENUE, ASSUMPTION_DEMO_FEES if scope.is_demo else ASSUMPTION_LIVE_FEES],
@@ -644,6 +666,7 @@ def subscriptions(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p:
         )
         for b in active_b
     ]
+    series = _no_data_before(series, repo.first_data_day(db, scope), g)
 
     def app_extra(st: dict[str, float]) -> dict:
         return {
@@ -757,6 +780,7 @@ def advertising(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: P
         )
         for b, v in buckets.items()
     ]
+    series = _no_data_before(series, repo.first_data_day(db, scope), g)
     breakdowns = {
         "applications": _share_items(
             {
@@ -891,6 +915,7 @@ def application(db: Session, ws: Workspace, scope: repo.Scope, preset: str, p: P
         pt.values["downloads"] = dl.get(b, 0)
         pt.values["active_users"] = round(dau_sum.get(b, 0) / days_in[b]) if days_in.get(b) else 0
         pt.values["active_subscriptions"] = active_b.get(b, 0)
+    rev_series = _no_data_before(rev_series, repo.first_data_day(db, scope), g)
     breakdowns = {
         "sources": _share_items(
             {

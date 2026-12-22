@@ -13,7 +13,7 @@ def _money(minor: float, currency: str) -> str:
 
 
 def _pct(x: float) -> str:
-    return f"{x * 100:+.1f}%"
+    return f"{x * 100:+,.1f}%"  # "+1,083.3%", like the dashboard's formatChange
 
 
 def _tx(

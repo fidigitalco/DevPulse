@@ -3,16 +3,19 @@
 See app.services.app_actions for the protocol the app implements.
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.api.deps import DB, WS, CurrentUser, OwnerMembership
+from app.config import get_settings
 from app.models import Application, AppUser
 from app.plans import PLAN_FEATURES, effective_plan
 from app.services import app_actions
 from app.services.app_actions import ActionError
+from app.services.redact import mask_text
 
 router = APIRouter(prefix="/api", tags=["actions"])
 
@@ -278,9 +281,58 @@ def app_feedback_delete(db: DB, ws: WS, app_id: int, body: FeedbackBulk):
         _fail(e)
 
 
+def _connector_apps(db, ws) -> list[Application]:
+    """Applications whose admin connector may keep their feedback."""
+    from sqlalchemy import select
+
+    apps = db.scalars(
+        select(Application)
+        .where(
+            Application.workspace_id == ws.id,
+            Application.actions_url.is_not(None),
+            Application.is_demo.is_(False),
+        )
+        .order_by(Application.name)
+    )
+    return [a for a in apps if app_actions.configured(a)]
+
+
+@router.get("/feedback/connected")
+def connected_feedback(db: DB, ws: WS, status: str = "", category: str = ""):
+    """Feedback kept by every app's admin connector, for the "All apps" list: one section per app
+    that serves feedback, each group tagged with its application so actions go to the right app."""
+    if "feedback" not in PLAN_FEATURES[effective_plan(ws)]:
+        raise HTTPException(402, "The feedback module is part of the Pro plan.")
+    out: list[dict] = []
+    for app in _connector_apps(db, ws):
+        try:
+            data = app_actions.feedback(app, status, category)
+        except ActionError as e:
+            if e.code == "unsupported":
+                continue
+            out.append({"id": app.id, "name": app.name, "error": e.message, "counts": {}, "items": []})
+            continue
+        items = [
+            {**g, "application_id": app.id, "application": app.name}
+            for g in (data.get("items") or [])
+            if isinstance(g, dict)
+        ]
+        out.append(
+            {
+                "id": app.id,
+                "name": app.name,
+                "counts": data.get("counts") or {},
+                "items": items,
+                "categories": data.get("categories") or [],
+            }
+        )
+    return {"apps": out}
+
+
 @router.get("/feedback/badge")
 def feedback_badge(db: DB, ws: WS):
-    """Unread feedback for the sidebar: DevPulse's own plus each app connector's "new" count."""
+    """Unread feedback for the sidebar: DevPulse's own plus each app connector's "new" count -
+    the same numbers the "All apps" Feedback list shows under "New"."""
     if "feedback" not in PLAN_FEATURES[effective_plan(ws)]:
         return {"new": 0, "own": 0, "apps": []}
     from sqlalchemy import func, select
@@ -300,16 +352,7 @@ def feedback_badge(db: DB, ws: WS):
     own = int(own or 0)
     total = own
     per_app: list[dict] = []
-    apps = db.scalars(
-        select(Application).where(
-            Application.workspace_id == ws.id,
-            Application.actions_url.is_not(None),
-            Application.is_demo.is_(False),
-        )
-    )
-    for app in apps:
-        if not app_actions.configured(app):
-            continue
+    for app in _connector_apps(db, ws):
         try:
             n = int((app_actions.feedback(app, "new").get("counts") or {}).get("new") or 0)
         except (ActionError, ValueError, TypeError):
@@ -336,27 +379,34 @@ def _logs_app(db, ws, app_id: int) -> Application:
 @router.get("/logs/app/{app_id}")
 def app_logs(db: DB, ws: WS, app_id: int, level: LogLevel = "", q: str = "", before_id: int | None = None):
     """The log the app keeps on its own server, when its connector offers it, in the shape of
-    DevPulse's own log list."""
+    DevPulse's own log list.
+
+    Like DevPulse's own log, it shows only the last ``LOG_RETENTION_DAYS`` and never a purchase or
+    push token in clear, whatever the app's server keeps."""
     app = _logs_app(db, ws, app_id)
     if not app_actions.configured(app):
         return {"supported": False}
+    since = datetime.now(UTC) - timedelta(days=get_settings().log_retention_days)
     try:
-        data = app_actions.logs(app, level.upper(), q.strip()[:200], before_id)
+        data = app_actions.logs(app, level.upper(), q.strip()[:200], before_id, since=since)
     except ActionError as e:
         if e.code == "unsupported":
             return {"supported": False}
         _fail(e)
+    rows = [x for x in data.get("items") or [] if isinstance(x, dict)]
+    kept = [x for x in rows if not _older_than(x.get("at"), since)]
     return {
         "supported": True,
         "counts": {str(k).lower(): n for k, n in (data.get("counts") or {}).items()},
-        "has_more": bool(data.get("has_more")),
+        # Newest first: once an entry is past retention, every later page is too.
+        "has_more": bool(data.get("has_more")) and len(kept) == len(rows),
         "items": [
             {
                 "id": x.get("id"),
                 "application": app.name,
                 "level": str(x.get("level") or "info").lower(),
-                "message": x.get("message") or "",
-                "context": x.get("endpoint") or "",
+                "message": mask_text(str(x.get("message") or "")),
+                "context": mask_text(str(x.get("endpoint") or "")),
                 "data": {},
                 "platform": x.get("device") or "",
                 "app_version": "",
@@ -365,9 +415,23 @@ def app_logs(db: DB, ws: WS, app_id: int, level: LogLevel = "", q: str = "", bef
                 "email": x.get("email") or "",
                 "at": x.get("at"),
             }
-            for x in data.get("items") or []
+            for x in kept
         ],
     }
+
+
+def _older_than(at: Any, cutoff: datetime) -> bool:
+    """Whether the connector's ``at`` (ISO 8601; naive means UTC) is before ``cutoff``. An
+    unreadable time is kept rather than hidden."""
+    if not isinstance(at, str) or not at:
+        return False
+    try:
+        when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when < cutoff
 
 
 @router.delete("/logs/app/{app_id}/{log_id}", status_code=204)
@@ -418,6 +482,8 @@ def app_report(db: DB, ws: WS, app_id: int, key: str, days: str = "", platform: 
     if not key.replace("_", "").isalnum():
         raise HTTPException(404, "Report not found")
     try:
-        return app_actions.report(app, key, {"days": days, "platform": platform})
+        # tz: the workspace's reporting time zone, so the app cuts "today" and its daily rows at the
+        # same midnight as DevPulse's own Users page.
+        return app_actions.report(app, key, {"days": days, "platform": platform, "tz": ws.timezone or ""})
     except ActionError as e:
         _fail(e)

@@ -125,6 +125,8 @@ class ProviderAdapter(ABC):
     # providers (RevenueCat re-reports App Store / Google Play / Stripe transactions).
     reports_stores: tuple[str, ...] = ()
     live_supported: bool = True
+    # Days the first sync loads when more than the default (``initial_backfill_days``) is cheap.
+    initial_backfill_days: int | None = None
 
     def clean_credentials(self, credentials: dict[str, str]) -> dict[str, str]:
         """Keep known fields, strip whitespace, require non-optional ones."""

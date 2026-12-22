@@ -16,7 +16,7 @@ const az: HelpContent = {
     steps: {
       app: { title: 'Tətbiqini əlavə et', body: 'Ad, platformalar və bundle ID.', action: 'Tətbiq əlavə et' },
       integration: { title: 'Mağaza və ya reklam hesabını qoş', body: 'App Store, Google Play, AdMob, RevenueCat və ya Stripe.', action: 'Qoş' },
-      sdk: { title: 'SDK-dan məlumat al', body: 'İstifadəçilər, mənbələr, çökmələr, loglar və rəylər.', action: 'Açarı al' },
+      sdk: { title: 'SDK-dan məlumat al', body: 'İstifadəçilər, mənbələr, çökmələr, loqlar və rəylər.', action: 'Açarı al' },
       alerts: { title: 'E-poçt xəbərdarlıqlarını aç', body: 'Həftəlik xülasə, kəskin dəyişikliklər və sinxronizasiya xətaları.', action: 'Ayarları aç' },
     },
     real: {
@@ -105,7 +105,7 @@ const az: HelpContent = {
     {
       target: 'nav.quality',
       title: 'Keyfiyyət (Pro)',
-      body: 'Rəylər, Çökmələr və Loglar. Bunları da tətbiqiniz eyni SDK ilə göndərir.',
+      body: 'Rəylər, Çökmələr və Loqlar. Bunları da tətbiqiniz eyni SDK ilə göndərir.',
     },
     {
       target: 'nav.workspace',
@@ -144,7 +144,7 @@ const az: HelpContent = {
     },
     {
       title: '3. SDK-nı tətbiqinizə əlavə edin',
-      body: 'Ingest açarını və kodu Tətbiqlər → tətbiq → SDK bölməsindən kopyalayın. SDK İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr və Loglar səhifələrini doldurur.',
+      body: 'Ingest açarını və kodu Tətbiqlər → tətbiq → SDK bölməsindən kopyalayın. SDK İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr və Loqlar səhifələrini doldurur.',
       to: '/applications',
       action: 'Ingest açarını al',
     },
@@ -285,7 +285,7 @@ const az: HelpContent = {
       title: 'Premium istifadəçilər',
       pro: true,
       what: 'Kim ödəyir, kim sınaq müddətindədir və kimin girişi tezliklə bitir.',
-      contains: ['Ödəyən, sınaq və hədiyyə girişli istifadəçilər', 'Girişi tezliklə bitənlər', 'Pulsuzdan ödənişliyə keçid'],
+      contains: ['Ödəyən, sınaq və hədiyyə girişli istifadəçilər', 'Girişi tezliklə bitənlər', 'Ödənişli konversiya: yalnız mağaza abunəçiləri, sınaq və hədiyyə girişi sayılmır'],
       data: [
         {
           source: 'DevPulse SDK',
@@ -363,9 +363,9 @@ const az: HelpContent = {
     },
     {
       path: '/logs',
-      title: 'Loglar',
+      title: 'Loqlar',
       pro: true,
-      what: 'Tətbiqlərinizin göndərdiyi log sətirləri. Ən yenisi yuxarıda, 30 gün saxlanılır.',
+      what: 'Tətbiqlərinizin göndərdiyi loq sətirləri. Ən yenisi yuxarıda, 30 gün saxlanılır.',
       contains: ['Səviyyə, tətbiq və mətnə görə filtr', 'Hər sətrin konteksti və məlumatı'],
       data: [
         {
@@ -522,7 +522,7 @@ const az: HelpContent = {
     },
     {
       q: 'Hansı səhifəyə hansı açar lazımdır?',
-      a: 'İdarə paneli, Gəlir və Abunələr: App Store Connect, Google Play, Stripe və ya RevenueCat. Reklam: AdMob. İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr, Loglar: tətbiqinizdəki DevPulse SDK. Bildirişlər: SDK + Firebase service account. Təhlillər əlinizdə olan məlumatla işləyir. Hər səhifədəki "?" düyməsi onun dəqiq mənbələrini göstərir.',
+      a: 'İdarə paneli, Gəlir və Abunələr: App Store Connect, Google Play, Stripe və ya RevenueCat. Reklam: AdMob. İstifadəçilər, Premium, Mənbələr, Rəylər, Çökmələr, Loqlar: tətbiqinizdəki DevPulse SDK. Bildirişlər: SDK + Firebase service account. Təhlillər əlinizdə olan məlumatla işləyir. Hər səhifədəki "?" düyməsi onun dəqiq mənbələrini göstərir.',
     },
     {
       q: 'Açarları haraya yazmalıyam?',
@@ -550,7 +550,7 @@ const az: HelpContent = {
       a: 'Xeyr. Hər əməliyyatın mağaza tərəfindən verilən ID-si var və o, iş sahəsində unikal olmalıdır. Mağaza hesabatları əvvəl idxal olunur, ona görə RevenueCat-in nüsxəsi ötürülür. İnteqrasiyalar səhifəsi neçə dublikatın ötürüldüyünü göstərir.',
     },
     {
-      q: 'İstifadəçilər, Çökmələr və ya Loglar boşdur.',
+      q: 'İstifadəçilər, Çökmələr və ya Loqlar boşdur.',
       a: 'Bu səhifələri yalnız tətbiqinizdəki SDK doldurur. Açarın düzgün tətbiqə aid olduğunu, endpoint-in /api/ingest/v1 ilə bitdiyini və identify() / track() funksiyalarının həqiqətən çağırıldığını yoxlayın. Məlumat gələn kimi SDK kartında istifadəçi sayı və son məlumatın vaxtı görünür. Bunlar Pro səhifələrdir: pulsuz planda məlumat toplansa da bağlı qalır.',
     },
     {

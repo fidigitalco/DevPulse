@@ -881,3 +881,40 @@ def test_app_store_apple_id_from_sales_matches_subscriptions_and_admob():
     assert set(res.apps) == {"asc:savedo-ios-001"}
     assert res.apps["asc:savedo-ios-001"].store_ids == ("6799036939",)
     assert res.subscriptions[0].application_ref == "asc:savedo-ios-001"
+
+
+def test_app_store_new_subscriptions_and_cancellations_from_events():
+    """New and cancelled App Store subscriptions come from the event report (QA 22.12: always 0 before)."""
+    day = TODAY - timedelta(days=2)
+    subs = _tsv(["App Name", "App Apple ID", "Standard Subscription Duration", "Developer Proceeds",
+                 "Proceeds Currency", "Active Standard Price Subscriptions"],
+                [{"App Name": "Notes Pro", "App Apple ID": "123", "Standard Subscription Duration": "1 Month",
+                  "Developer Proceeds": "2.15", "Proceeds Currency": "USD", "Active Standard Price Subscriptions": "2"}])  # fmt: skip
+    cols = ["Event Date", "Event", "App Name", "App Apple ID", "Introductory Price Type", "Quantity"]
+    events = _tsv(cols, [
+        {"Event": "Subscribe", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+        {"Event": "Start Introductory Price", "App Name": "Notes Pro", "App Apple ID": "123",
+         "Introductory Price Type": "Free Trial", "Quantity": "3"},  # a free trial is not a paid subscription yet
+        {"Event": "Paid Subscription from Introductory Price", "App Name": "Notes Pro", "App Apple ID": "123",
+         "Introductory Price Type": "Free Trial", "Quantity": "1"},
+        {"Event": "Renewal from Billing Retry", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+        {"Event": "Cancel", "App Name": "Notes Pro", "App Apple ID": "123", "Quantity": "1"},
+    ])  # fmt: skip
+
+    def handler(req):
+        if req.url.path != "/v1/salesReports":
+            return httpx.Response(403, json={"errors": [{"detail": "Finance key"}]})
+        p = req.url.params
+        if p["filter[reportDate]"] != day.isoformat() or p["filter[reportType]"] == "SALES":
+            return httpx.Response(404, json={"errors": [{"detail": "no report"}]})
+        return httpx.Response(
+            200, content=events if p["filter[reportType]"] == "SUBSCRIPTION_EVENT" else subs
+        )
+
+    adapter = AppStoreConnectAdapter()
+    creds = adapter.clean_credentials(
+        {"issuer_id": "issuer", "key_id": "KEY1", "private_key": _p8(), "vendor_number": "8"}
+    )
+    res = adapter.fetch(creds, day, day, mock_client(handler))
+    (row,) = [s for s in res.subscriptions if s.day == day]
+    assert (row.active, row.new, row.cancellations, row.mrr_minor) == (2, 2, 1, 430)

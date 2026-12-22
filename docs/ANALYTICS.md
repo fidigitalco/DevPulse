@@ -48,7 +48,7 @@ Integrations page.
 | Active subscriptions | Active subscriptions at the end of the period, carried forward per app and store if a day is missing |
 | New subscriptions / cancellations | Totals over the period |
 | Churn rate (30-day) | Cancellations ÷ active subscriptions at the start of the period, scaled to 30 days |
-| MRR | Monthly recurring revenue at the end of the period |
+| MRR | Monthly recurring revenue at the end of the period, net of store commission (App Store proceeds; Google Play after its fee) |
 | ARR | MRR × 12 |
 | ARPU (monthly) | Average MRR ÷ average active subscriptions (an annual plan counts a twelfth per month) |
 

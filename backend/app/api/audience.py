@@ -25,7 +25,15 @@ from app.models import (
 )
 from app.plans import require_feature
 from app.security import encrypt_credentials
-from app.services.audience import ensure_ingest_key, new_ingest_key
+from app.services.audience import (
+    ensure_ingest_key,
+    new_ingest_key,
+    workspace_zone,
+    zone_day,
+    zone_day_start,
+    zone_today,
+)
+from app.services.redact import mask_data, mask_text
 
 router = APIRouter(prefix="/api", tags=["audience"])
 
@@ -48,7 +56,38 @@ def _app_names(db, ws) -> dict[int, str]:
     )
 
 
-def _user_out(u: AppUser, names: dict[int, str], now: datetime) -> dict:
+def _active_days():
+    """Distinct active days per user (join on ``app_user_id``)."""
+    return select(AppUserDay.app_user_id, func.count().label("n")).group_by(AppUserDay.app_user_id).subquery()
+
+
+def _sessions_expr(active_days):
+    """Sessions per user, the one definition every page shows (Users, user detail, Sources).
+
+    Every active day had at least one session, so the session_start counter is raised to the
+    number of active days, and to 2 when the first and last seen days differ (apps that send
+    session_start once per install, or never). Needs ``_active_days()`` outer-joined."""
+    days_seen = func.coalesce(active_days.c.n, 0)
+    span = case((func.date(AppUser.last_seen_at) > func.date(AppUser.first_seen_at), 2), else_=1)
+    min_sessions = case((days_seen > span, days_seen), else_=span)
+    return case((AppUser.sessions > min_sessions, AppUser.sessions), else_=min_sessions)
+
+
+def _sessions_of(db, ids) -> dict[int, int]:
+    """{app user id: sessions} by ``_sessions_expr``."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    days = _active_days()
+    rows = db.execute(
+        select(AppUser.id, _sessions_expr(days))
+        .outerjoin(days, days.c.app_user_id == AppUser.id)
+        .where(AppUser.id.in_(ids))
+    ).all()
+    return {uid: int(n or 0) for uid, n in rows}
+
+
+def _user_out(u: AppUser, names: dict[int, str], now: datetime, sessions: int | None = None) -> dict:
     return {
         "id": u.id,
         "external_id": u.external_id,
@@ -74,7 +113,7 @@ def _user_out(u: AppUser, names: dict[int, str], now: datetime) -> dict:
             for k, v in (u.properties or {}).items()
             if k in ("saves", "folders", "reminders", "storage_bytes") and isinstance(v, int)
         },
-        "sessions": u.sessions,
+        "sessions": u.sessions if sessions is None else sessions,
         "first_seen_at": u.first_seen_at,
         "last_seen_at": u.last_seen_at,
         "active": u.last_seen_at >= now - timedelta(days=ACTIVE_DAYS),
@@ -142,10 +181,11 @@ def list_users(
     elif status == "blocked":
         stmt = stmt.where(AppUser.blocked.is_(True))
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    days = _active_days()
     order = {
         "last_seen": AppUser.last_seen_at.desc(),
         "first_seen": AppUser.first_seen_at.desc(),
-        "sessions": AppUser.sessions.desc(),
+        "sessions": _sessions_expr(days).desc(),
         "name": AppUser.name.asc(),
         # Activity the app reports in properties (SaveDo: saves, folders, reminders, storage).
         **{
@@ -153,10 +193,16 @@ def list_users(
             for k in ("saves", "folders", "reminders", "storage_bytes")
         },
     }[sort]
-    rows = db.scalars(stmt.order_by(order, AppUser.id.desc()).offset((page - 1) * per_page).limit(per_page))
+    rows = db.execute(
+        stmt.add_columns(_sessions_expr(days))
+        .outerjoin(days, days.c.app_user_id == AppUser.id)
+        .order_by(order, AppUser.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+    ).all()
     names = _app_names(db, ws)
     return {
-        "items": [_user_out(u, names, now) for u in rows],
+        "items": [_user_out(u, names, now, int(n or 0)) for u, n in rows],
         "total": total,
         "page": page,
         "pages": max(1, -(-total // per_page)),
@@ -199,15 +245,13 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
     def count(*where) -> int:
         return db.scalar(select(func.count()).select_from(AppUser).where(*where)) or 0
 
-    start = (now - timedelta(days=29)).date()
-    signups = _by_day(
-        db.execute(
-            select(func.date(AppUser.first_seen_at), func.count())
-            .where(in_app, AppUser.first_seen_at >= datetime.combine(start, datetime.min.time()))
-            .group_by(func.date(AppUser.first_seen_at))
-        ).all()
-    )
-    dau = _daily_active(db, ws, app_id, datetime.combine(start, datetime.min.time()))
+    # Days are the workspace's reporting days (Settings → time zone), like every date range, so
+    # "today" here is the same day the rest of DevPulse and the app's own reports call today.
+    zone = workspace_zone(ws.timezone)
+    start = zone_today(zone) - timedelta(days=29)
+    since = zone_day_start(start, zone)
+    signups = daily_signups(db, base, zone, since)
+    dau = _daily_active(db, ws, app_id, since, zone)
     days = [start + timedelta(days=i) for i in range(30)]
     versions: dict[str, dict[str, int]] = {}
     for plat, ver, n in db.execute(
@@ -249,36 +293,47 @@ def user_stats(db: DB, ws: require_feature("users"), app_id: AppId = None):
     }
 
 
-def _daily_active(db, ws, app_id, since: datetime) -> dict[str, int]:
-    """Distinct active users per day: SDK activity days, events, and each user's first and last
-    seen day (so days before activity days were recorded are not empty)."""
+def daily_signups(db, where, zone, since: datetime) -> dict[str, int]:
+    """New users per reporting day of ``zone``: users matching ``where`` by the day they were first
+    seen. Bucketed here rather than with SQL date(), which would cut days at the server's midnight."""
+    out: dict[str, int] = {}
+    for (ts,) in db.execute(select(AppUser.first_seen_at).where(where, AppUser.first_seen_at >= since)):
+        d = zone_day(ts, zone).isoformat()
+        out[d] = out.get(d, 0) + 1
+    return out
+
+
+def _daily_active(db, ws, app_id, since: datetime, zone=None) -> dict[str, int]:
+    """Distinct active users per reporting day: SDK activity days, events, and each user's first
+    and last seen day (so days before activity days were recorded are not empty)."""
     in_app = _app_filter(db, ws, app_id, AppUser.application_id)
     pairs: set[tuple[str, int]] = set()
-    queries = (
-        select(func.date(AppUserDay.day), AppUserDay.app_user_id).where(
-            _app_filter(db, ws, app_id, AppUserDay.application_id), AppUserDay.day >= since.date()
-        ),
-        select(func.date(AppEvent.occurred_at), AppEvent.app_user_id)
+    # Activity days are recorded as dates already.
+    pairs.update(
+        (str(d), uid)
+        for d, uid in db.execute(
+            select(func.date(AppUserDay.day), AppUserDay.app_user_id).where(
+                _app_filter(db, ws, app_id, AppUserDay.application_id), AppUserDay.day >= since.date()
+            )
+        ).all()
+    )
+    timed = (
+        select(AppEvent.occurred_at, AppEvent.app_user_id)
         .where(
             _app_filter(db, ws, app_id, AppEvent.application_id),
             AppEvent.occurred_at >= since,
             AppEvent.app_user_id.is_not(None),
         )
         .distinct(),
-        select(func.date(AppUser.first_seen_at), AppUser.id).where(in_app, AppUser.first_seen_at >= since),
-        select(func.date(AppUser.last_seen_at), AppUser.id).where(in_app, AppUser.last_seen_at >= since),
+        select(AppUser.first_seen_at, AppUser.id).where(in_app, AppUser.first_seen_at >= since),
+        select(AppUser.last_seen_at, AppUser.id).where(in_app, AppUser.last_seen_at >= since),
     )
-    for q in queries:
-        pairs.update((str(d), uid) for d, uid in db.execute(q).all())
+    for q in timed:
+        pairs.update((zone_day(ts, zone).isoformat(), uid) for ts, uid in db.execute(q).all())
     out: dict[str, int] = {}
     for d, _uid in pairs:
         out[d] = out.get(d, 0) + 1
     return out
-
-
-def _by_day(rows) -> dict[str, int]:
-    """SQLite returns date() as text, PostgreSQL as a date: key by the ISO string either way."""
-    return {str(k): n for k, n in rows}
 
 
 def _version_key(v: str) -> tuple:
@@ -294,7 +349,7 @@ def user_profile(db: DB, ws: require_feature("users"), user_id: int):
     if u is None or u.workspace_id != ws.id:
         raise HTTPException(404, "User not found")
     now = datetime.now()
-    out = _user_out(u, _app_names(db, ws), now)
+    out = _user_out(u, _app_names(db, ws), now, _sessions_of(db, [u.id]).get(u.id))
     events = db.scalars(
         select(AppEvent).where(AppEvent.app_user_id == u.id).order_by(AppEvent.occurred_at.desc()).limit(25)
     )
@@ -420,6 +475,7 @@ def premium(db: DB, ws: require_feature("premium"), app_id: AppId = None):
         select(AppUser.premium_source, func.count()).where(pro).group_by(AppUser.premium_source)
     ):
         breakdown[src if src in breakdown else "store"] += n
+    paying = breakdown["store"]
     soon = now + timedelta(days=7)
     expiring = db.scalar(
         select(func.count())
@@ -427,15 +483,20 @@ def premium(db: DB, ws: require_feature("premium"), app_id: AppId = None):
         .where(pro, AppUser.premium_until.is_not(None), AppUser.premium_until <= soon)
     )
     names = _app_names(db, ws)
-    rows = db.scalars(select(AppUser).where(pro).order_by(AppUser.last_seen_at.desc()).limit(500))
+    rows = db.scalars(select(AppUser).where(pro).order_by(AppUser.last_seen_at.desc()).limit(500)).all()
+    sessions = _sessions_of(db, (u.id for u in rows))
     return {
         "total_users": total,
         "premium_count": pro_count,
         "non_premium": total - pro_count,
-        "conversion": (pro_count / total) if total else None,
+        # Conversion counts paying store subscribers only: a trial or access you granted is not a
+        # sale. premium_share is everyone with premium access (store + trial + granted).
+        "conversion": (paying / total) if total else None,
+        "paying_count": paying,
+        "premium_share": (pro_count / total) if total else None,
         "breakdown": breakdown,
         "expiring_7d": expiring or 0,
-        "users": [_user_out(u, names, now) for u in rows],
+        "users": [_user_out(u, names, now, sessions.get(u.id)) for u in rows],
     }
 
 
@@ -453,17 +514,11 @@ def sources(
     now = datetime.now()
     since = now - timedelta(days=days)
     in_app = _app_filter(db, ws, app_id, AppUser.application_id)
-    cohort = and_(in_app, AppUser.first_seen_at >= since)
+    # Deleted accounts are left out, as on the Users and Premium pages.
+    cohort = and_(in_app, AppUser.deleted_at.is_(None), AppUser.first_seen_at >= since)
     # Distinct active days per user; the first and last seen days count even before days were recorded.
-    active_days = (
-        select(AppUserDay.app_user_id, func.count().label("n")).group_by(AppUserDay.app_user_id).subquery()
-    )
-    # Sessions per user: every active day had at least one session, so the session_start counter is
-    # raised to the number of active days (apps that send session_start once per install, or never).
-    days_seen = func.coalesce(active_days.c.n, 0)
-    span = case((func.date(AppUser.last_seen_at) > func.date(AppUser.first_seen_at), 2), else_=1)
-    min_sessions = case((days_seen > span, days_seen), else_=span)
-    user_sessions = case((AppUser.sessions > min_sessions, AppUser.sessions), else_=min_sessions)
+    active_days = _active_days()
+    user_sessions = _sessions_expr(active_days)
     rows = db.execute(
         select(
             AppUser.source,
@@ -806,9 +861,10 @@ def list_logs(
                 "id": e.id,
                 "application": names.get(e.application_id, ""),
                 "level": e.level,
-                "message": e.message,
-                "context": e.context,
-                "data": e.data or {},
+                # Entries stored before masking existed are masked on the way out.
+                "message": mask_text(e.message),
+                "context": mask_text(e.context),
+                "data": mask_data(e.data or {}),
                 "platform": e.platform,
                 "app_version": e.app_version,
                 "user_id": u.id if u else None,
@@ -857,7 +913,12 @@ def _sdk_out(db, app: Application) -> dict:
         "endpoint": "/api/ingest/v1",
         "push_configured": bool(app.push_credential),
         "push_project": app.push_project,
-        "users": db.scalar(select(func.count()).select_from(AppUser).where(AppUser.application_id == app.id)),
+        # Deleted accounts are not users any more: the same count as the Users page.
+        "users": db.scalar(
+            select(func.count())
+            .select_from(AppUser)
+            .where(AppUser.application_id == app.id, AppUser.deleted_at.is_(None))
+        ),
         "last_seen_at": last,
     }
 

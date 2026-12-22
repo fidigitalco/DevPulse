@@ -23,13 +23,19 @@ When the report still leaves a charge looking like a one-time purchase, the sync
 it with the app's SDK users (``apply_sdk_renewals``): an Android user whose store premium ends one
 billing period after the charge day bought a subscription with that charge.
 
+*Product Title* names the product ("All card packs (FlagFlip)"), not the app; only the app title in
+its trailing parentheses is used as the app name, so a product name never matches another app.
+
 Subscriber counts are not part of these exports, so they are derived from subscription charges:
 each charge keeps one subscription active for its billing period (from the base plan / product
 id: weekly, monthly, quarterly, half-yearly or yearly; otherwise the gap to the next charge of
 the same order, or a month). The first charge of an order is a new subscription and a new paying
-customer. Charges up to a year before the sync window are read so subscriptions bought before it
-are still counted. RevenueCat, when linked to the same application, replaces these estimates
-(see ``repositories.metrics.subscription_rows``).
+customer, except when it continues an order of the same product that ran out around that day: Google
+gives a subscription a new order id now and then (a resubscription, a plan change, recovery from a
+billing problem), which is neither a new subscription nor a lapse. MRR is net of Google's fee, the
+same basis as App Store proceeds. Charges up to a year before the sync window are read so
+subscriptions bought before it are still counted. RevenueCat, when linked to the same application,
+replaces these estimates (see ``repositories.metrics.subscription_rows``).
 """
 
 import csv
@@ -183,11 +189,28 @@ class _SubCharge:
     amount: float  # gross, in ``currency`` major units
     currency: str
     period: int | None
+    net: float = 0.0  # after Google's fee
+    product: str = ""  # SKU, to tell a continued subscription from a different one
 
 
-def _charge(ref: str, order: str, day: date, amount: float, currency: str, period: int | None) -> _SubCharge:
+def _charge(
+    ref: str, order: str, day: date, amount: float, currency: str, period: int | None,
+    net: float | None = None, product: str = "",
+) -> _SubCharge:  # fmt: skip
     m = RENEWAL.match(order)
-    return _SubCharge(ref, m.group(1) if m else order, day, amount, currency, period)
+    return _SubCharge(
+        ref, m.group(1) if m else order, day, amount, currency, period,
+        amount if net is None else net, product,
+    )  # fmt: skip
+
+
+_TITLE_APP = re.compile(r"\(([^()]+)\)\s*$")
+
+
+def _app_title(product_title: str) -> str | None:
+    """The app name inside a report's product title: "All card packs (FlagFlip)" -> "FlagFlip"."""
+    m = _TITLE_APP.search(product_title or "")
+    return m.group(1).strip() if m else None
 
 
 class GooglePlayConsoleAdapter(ProviderAdapter):
@@ -196,6 +219,8 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
     description = "Earnings, fees, refunds, subscriptions and installs for your Android apps."
     capabilities = ("revenue", "subscriptions", "app_analytics")
     reports_stores = ("google_play",)
+    # Reports are monthly files, so a year of history costs a dozen downloads.
+    initial_backfill_days = 366
     docs_url = "https://support.google.com/googleplay/android-developer/answer/6135870"
     credential_fields = (
         CredentialField(
@@ -317,7 +342,8 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                 {
                     "day": day,
                     "pkg": _get(r, "Product id", "Package Name"),
-                    "title": _get(r, "Product Title"),
+                    "title": _app_title(_get(r, "Product Title")),
+                    "sku": _get(r, "Sku Id", "SKU ID"),
                     "cur": (_get(r, "Merchant Currency") or "USD").upper(),
                     "sub": False,
                     "period": None,
@@ -325,6 +351,8 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                     "fee": 0.0,
                 },
             )
+            o["pkg"] = o["pkg"] or _get(r, "Product id", "Package Name")
+            o["title"] = o["title"] or _app_title(_get(r, "Product Title"))
             o["sub"] = o["sub"] or _is_subscription(r, order)
             o["period"] = o["period"] or _period_hint(_get(r, "Base Plan ID"), _get(r, "Sku Id", "SKU ID"))
             amount = _num(_get(r, "Amount (Merchant Currency)"))
@@ -338,10 +366,13 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
                 continue
             o["sub"] = o["sub"] or order in renewed
             ref = self._app(result, o["pkg"], o["title"])
+            net = o["charge"] + o["fee"]  # Google fee rows are negative
             if o["sub"] and not refund and o["charge"] > 0:
-                charges.append(_charge(ref, order, o["day"], o["charge"], o["cur"], o["period"]))
+                charges.append(
+                    _charge(ref, order, o["day"], o["charge"], o["cur"], o["period"], net, o["sku"])
+                )
             elif not refund and o["charge"] > 0:
-                purchases.append(_charge(ref, order, o["day"], o["charge"], o["cur"], None))
+                purchases.append(_charge(ref, order, o["day"], o["charge"], o["cur"], None, net, o["sku"]))
             if not emit or not (start <= o["day"] <= end):
                 continue
             mu = 10 ** minor_unit(o["cur"])
@@ -375,14 +406,18 @@ class GooglePlayConsoleAdapter(ProviderAdapter):
             mu = 10 ** minor_unit(cur)
             gross = abs(_num(_get(r, "Item Price")))
             refund = status != "charged"
-            ref = self._app(result, _get(r, "Product ID", "Package Name"), _get(r, "Product Title"))
+            ref = self._app(
+                result, _get(r, "Product ID", "Package Name"), _app_title(_get(r, "Product Title"))
+            )
             order = _get(r, "Order Number")
             sub = _is_subscription(r, order) or order in renewed
+            sku = _get(r, "SKU ID", "Sku Id")
+            net = gross * (1 - ESTIMATED_FEE)
             if sub and not refund and gross > 0:
-                period = _period_hint(_get(r, "Base Plan ID"), _get(r, "SKU ID", "Sku Id"))
-                charges.append(_charge(ref, order, day, gross, cur, period))
+                period = _period_hint(_get(r, "Base Plan ID"), sku)
+                charges.append(_charge(ref, order, day, gross, cur, period, net, sku))
             elif not refund and gross > 0:
-                purchases.append(_charge(ref, order, day, gross, cur, None))
+                purchases.append(_charge(ref, order, day, gross, cur, None, net, sku))
             if not emit or not (start <= day <= end):
                 continue
             emitted = True
@@ -425,6 +460,7 @@ def derive_subscriptions(charges: list[_SubCharge], start: date, end: date, resu
     by_order: dict[tuple[str, str], list[_SubCharge]] = defaultdict(list)
     for c in unique.values():
         by_order[(c.ref, c.order)].append(c)
+    _join_continued_orders(by_order)
     last_day = min(end, date.today())
     # (app, currency) -> day -> [active, new, lapsed, mrr in minor units]
     days: dict[tuple[str, str], dict[date, list[float]]] = defaultdict(
@@ -435,16 +471,13 @@ def derive_subscriptions(charges: list[_SubCharge], start: date, end: date, resu
         items.sort(key=lambda c: c.day)
         for i, c in enumerate(items):
             nxt = items[i + 1] if i + 1 < len(items) else None
-            period = c.period
-            if period is None and nxt is not None:
-                gap = (nxt.day - c.day).days
-                period = min(PERIODS, key=lambda p: abs(p - gap))
-            period = period or 30
-            covered_until = c.day + timedelta(days=period - 1)
-            if nxt is not None:
-                covered_until = max(covered_until, nxt.day - timedelta(days=1))
+            period = _charge_period(items, i)
+            # A charge pays until the next one (earlier after a plan change, later after a grace period).
+            covered_until = (
+                nxt.day - timedelta(days=1) if nxt is not None else c.day + timedelta(days=period - 1)
+            )
             per_day = days[(ref, c.currency)]
-            mrr = c.amount * 30 / period * 10 ** minor_unit(c.currency)
+            mrr = c.net * 30 / period * 10 ** minor_unit(c.currency)
             d = max(c.day, start)
             while d <= min(covered_until, last_day):
                 per_day[d][0] += 1
@@ -466,6 +499,63 @@ def derive_subscriptions(charges: list[_SubCharge], start: date, end: date, resu
             d += timedelta(days=1)
     for (ref, d), n in new_customers.items():
         result.analytics.append(NormalizedAnalyticsDay(ref, d, new_customers=n))
+
+
+# A new order of the same product starting this close to the day the previous order ran out
+# continues it (a few days early: billing time zones; a week late: grace period, billing retry).
+# Further from that day it is another subscriber, even for the same product.
+CONTINUE_EARLY_DAYS = 3
+CONTINUE_DAYS = 7
+
+
+def _charge_period(items: list[_SubCharge], i: int) -> int:
+    c, nxt = items[i], items[i + 1] if i + 1 < len(items) else None
+    if c.period is not None:
+        return c.period
+    if nxt is not None:
+        gap = (nxt.day - c.day).days
+        return min(PERIODS, key=lambda p: abs(p - gap))
+    return 30
+
+
+def _join_continued_orders(by_order: dict[tuple[str, str], list[_SubCharge]]) -> None:
+    """Merge an order into the earlier order of the same app and product it continues.
+
+    Google gives a subscription a new order id when it is bought again, changes plan or recovers
+    from a billing problem. Without the purchase token the reports only show this as one order
+    ending and another starting: counted apart, that is a lapse plus a new subscription."""
+    for items in by_order.values():
+        items.sort(key=lambda c: c.day)
+    keys = sorted(by_order, key=lambda k: by_order[k][0].day)
+    merged: set[tuple[str, str]] = set()
+    for key in keys:
+        if key in merged:
+            continue
+        while True:
+            items = by_order[key]
+            last = items[-1]
+            ends = last.day + timedelta(days=_charge_period(items, len(items) - 1))
+            nxt = next(
+                (
+                    k
+                    for k in keys
+                    if k != key
+                    and k not in merged
+                    and k[0] == key[0]
+                    and by_order[k][0].product == last.product
+                    and max(last.day + timedelta(days=1), ends - timedelta(days=CONTINUE_EARLY_DAYS))
+                    <= by_order[k][0].day
+                    <= ends + timedelta(days=CONTINUE_DAYS)
+                ),
+                None,
+            )
+            if nxt is None:
+                break
+            items.extend(by_order[nxt])
+            items.sort(key=lambda c: c.day)
+            merged.add(nxt)
+    for k in merged:
+        del by_order[k]
 
 
 # Days between a subscription charge and the end of the period it pays for: (period, lowest, highest).

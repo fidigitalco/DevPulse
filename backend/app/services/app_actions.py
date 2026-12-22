@@ -237,9 +237,21 @@ def feedback_delete(app: Application, ids: list[int]) -> dict:
 
 
 # ---------------------------------------------------------------------------- logs
-def logs(app: Application, level: str = "", q: str = "", before_id: int | None = None) -> dict:
-    """The app's own log, newest first: {counts: {LEVEL: n}, items, has_more}."""
-    return call(app, "GET", "/logs", params={"level": level, "q": q, "before_id": before_id or ""})
+def logs(
+    app: Application,
+    level: str = "",
+    q: str = "",
+    before_id: int | None = None,
+    since: datetime | None = None,
+) -> dict:
+    """The app's own log, newest first: {counts: {LEVEL: n}, items, has_more}.
+
+    ``since`` (ISO 8601, UTC) asks for entries no older than DevPulse's log retention; a connector
+    that ignores it still has older entries filtered out before they are shown."""
+    params = {"level": level, "q": q, "before_id": before_id or ""}
+    if since is not None:
+        params["since"] = since.isoformat()
+    return call(app, "GET", "/logs", params=params)
 
 
 def log_delete(app: Application, log_id: int) -> dict:

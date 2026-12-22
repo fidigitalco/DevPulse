@@ -276,7 +276,8 @@ class Kpi(BaseModel):
 
 class SeriesPoint(BaseModel):
     bucket: date
-    values: dict[str, float]
+    # None = no data: the bucket ends before the first synced day of the scope.
+    values: dict[str, float | None]
 
 
 class BreakdownItem(BaseModel):

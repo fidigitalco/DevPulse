@@ -11,6 +11,7 @@ import type {
   AppCampaignInput,
   AppCampaigns,
   AppFeedback,
+  ConnectedFeedbackApp,
   AppReportList,
   ReportSection,
   UserActionName,
@@ -254,6 +255,8 @@ export const api = {
     request<{ updated?: number; deleted?: number }>('/api/feedback/bulk', { method: 'POST', ...json(status ? { ids, status } : { ids }) }),
   feedbackBadge: () =>
     request<{ new: number; own: number; apps: { id: number; name: string; new: number }[] }>('/api/feedback/badge'),
+  connectedFeedback: (status: string, category: string) =>
+    request<{ apps: ConnectedFeedbackApp[] }>(`/api/feedback/connected?${params({ status, category })}`),
   appFeedback: (appId: number, status: string, category: string) =>
     request<AppFeedback>(`/api/feedback/app/${appId}?${params({ status, category })}`),
   appFeedbackStatus: (appId: number, ids: number[], status: string) =>

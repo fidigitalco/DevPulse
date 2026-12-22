@@ -11,7 +11,7 @@ import app.models  # noqa: F401
 from app.db import Base
 from app.migrate import alembic_config, upgrade_database
 
-HEAD = "0011_lost_credentials"
+HEAD = "0012_store_history"
 
 
 def _engine(tmp_path, name="test.db"):

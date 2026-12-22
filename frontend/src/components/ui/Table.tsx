@@ -1,5 +1,6 @@
 import { clsx } from 'clsx'
 import type { ReactNode } from 'react'
+import { formatChange } from '@/lib/format'
 
 export interface Column<T> {
   key: string
@@ -88,9 +89,6 @@ export function ChangeCell({ value, invert = false }: { value: number | null; in
   if (value === null || !Number.isFinite(value)) return <span className="text-subtle">—</span>
   const good = invert ? value < 0 : value >= 0
   return (
-    <span className={good ? 'text-pos' : 'text-neg'}>
-      {value > 0 ? '+' : value < 0 ? '−' : ''}
-      {Math.abs(value * 100).toFixed(1)}%
-    </span>
+    <span className={good ? 'text-pos' : 'text-neg'}>{formatChange(value)}</span>
   )
 }

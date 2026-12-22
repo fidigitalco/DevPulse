@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -41,11 +42,26 @@ interface Props {
 
 export function TrendChart({ data, series, kind, granularity, format, formatAxis, height = 260, ariaLabel }: Props) {
   const theme = useChartTheme()
-  const rtl = useT().lang.dir === 'rtl'
+  const { t, lang } = useT()
+  const rtl = lang.dir === 'rtl'
   const gid = useId().replace(/:/g, '')
   const rows = data.map((p) => ({ bucket: p.bucket, ...p.values }))
   const color = (s: SeriesDef) => theme.series[s.slot % theme.series.length]
   const axis = axisScale(data, series)
+  // Leading buckets before the first synced day: a labelled gap, not a run of zeros.
+  const unknown = data.filter((p) => series.every((s) => p.values[s.key] === null))
+  const gap =
+    unknown.length > 0 && unknown.length < data.length && unknown[0] === data[0] ? (
+      <ReferenceArea
+        x1={unknown[0].bucket}
+        x2={unknown[unknown.length - 1].bucket}
+        fill={theme.grid}
+        fillOpacity={0.35}
+        stroke="none"
+        ifOverflow="extendDomain"
+        label={{ value: t('chart.noData'), position: 'center', fill: theme.axis, fontSize: 11 }}
+      />
+    ) : null
 
   const common = {
     data: rows,
@@ -98,6 +114,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
           ))}
         </defs>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
@@ -120,6 +137,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
     chart = (
       <LineChart {...common}>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
@@ -143,6 +161,7 @@ export function TrendChart({ data, series, kind, granularity, format, formatAxis
     chart = (
       <BarChart {...common} barCategoryGap={rows.length > 40 ? 1 : '22%'}>
         {grid}
+        {gap}
         {x}
         {y}
         {tooltip}
