@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { LanguageSelect } from '@/components/LanguageSelect'
 import { Logo } from '@/components/layout/Sidebar'
 import { OAuthButtons } from '@/components/OAuthButtons'
 import { Button } from '@/components/ui/Button'
@@ -63,7 +64,10 @@ export default function AuthPage({ mode }: { mode: Mode }) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-bg px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center bg-bg px-4 py-10">
+      <div className="absolute end-4 top-4 pt-[env(safe-area-inset-top)]">
+        <LanguageSelect />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex justify-center">
           <Link to="/" aria-label="DevPulse">

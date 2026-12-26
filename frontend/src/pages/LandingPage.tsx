@@ -4,7 +4,6 @@ import {
   BadgeDollarSign,
   Bug,
   Check,
-  Globe,
   Lightbulb,
   Megaphone,
   Repeat,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { LanguageSelect } from '@/components/LanguageSelect'
 import { Logo } from '@/components/layout/Sidebar'
 import { useT } from '@/i18n/I18nProvider'
 import { landingFor } from '@/landing/content'
@@ -129,7 +129,7 @@ function ProductPreview({ copy }: { copy: ReturnType<typeof landingFor>['preview
 
 /** Public landing page, shown at / to visitors who are not signed in. */
 export default function LandingPage() {
-  const { lang, languages, setLanguage } = useT()
+  const { lang } = useT()
   const c = landingFor(lang.code)
 
   return (
@@ -157,6 +157,7 @@ export default function LandingPage() {
             </Link>
           </nav>
           <div className="ms-auto flex items-center gap-2">
+            <LanguageSelect label={c.footer.language} />
             <Link to="/login" className="hidden h-8 items-center rounded-md px-3 text-[13px] text-muted hover:bg-surface-2 hover:text-fg sm:inline-flex">
               {c.nav.signIn}
             </Link>
@@ -341,22 +342,6 @@ export default function LandingPage() {
             <Logo />
             <p className="mt-1.5 text-xs text-subtle">{c.footer.tagline}</p>
           </div>
-          <label className="flex items-center gap-2 text-xs text-muted">
-            <Globe className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">{c.footer.language}</span>
-            <select
-              value={lang.code}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-fg"
-              aria-label={c.footer.language}
-            >
-              {languages.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
       </footer>
     </div>
