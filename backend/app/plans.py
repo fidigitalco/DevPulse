@@ -21,7 +21,7 @@ from app.models import Application, AppLink, Workspace
 FREE_FEATURES = frozenset({"analytics"})
 PRO_FEATURES = FREE_FEATURES | {
     "revenue", "subscriptions", "advertising", "ad_spend", "insights", "reviews", "channels",
-    "users", "premium", "sources", "feedback", "crashes", "logs", "push",
+    "users", "premium", "sources", "feedback", "crashes", "logs", "push", "live_alerts",
 }  # fmt: skip
 PLAN_FEATURES = {"free": FREE_FEATURES, "pro": PRO_FEATURES}
 

@@ -85,7 +85,7 @@ export type ProFeature =
   | 'advertising'
   | 'insights'
   | 'users' | 'premium' | 'sources' | 'feedback' | 'crashes' | 'logs' | 'push'
-  | 'ad_spend' | 'reviews' | 'channels'
+  | 'ad_spend' | 'reviews' | 'channels' | 'live_alerts'
 
 export interface PlanInfo {
   plan: 'free' | 'pro'

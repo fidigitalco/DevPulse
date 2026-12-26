@@ -5,7 +5,8 @@ Events of one kind for one app within an hour are counted in a single unread not
 backend that sends a hundred users at once does not produce a hundred notifications. When a new
 notification is started, the workspace's Telegram / Slack / Discord channels get it too.
 
-Every kind follows the workspace owner's notification preferences (on by default).
+Live notifications are part of Pro. Every kind follows the workspace owner's notification
+preferences (on by default).
 """
 
 from __future__ import annotations
@@ -106,6 +107,11 @@ def note(
     """Record ``count`` events of one kind. Returns the notification, or None when turned off."""
     if count <= 0 or not wants(db, workspace_id, event):
         return None
+    from app.plans import features
+
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or "live_alerts" not in features(ws):
+        return None  # live notifications are part of Pro
     if app is not None and app.is_demo:
         return None
     now = now or datetime.now()

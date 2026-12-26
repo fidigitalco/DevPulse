@@ -429,6 +429,11 @@ function NotificationsTab({ settings }: { settings: SettingsPayload }) {
   return (
     <div className="space-y-4">
     <Section title={t('set.liveNotif')} description={t('set.liveNotifDesc')}>
+      {settings.plan && !settings.plan.features.includes('live_alerts') && (
+        <p className="mb-3 rounded-md border border-warn/25 bg-warn/5 p-3 text-xs text-muted">
+          {t('pro.lockedTitle', { module: t('set.liveNotif') })}
+        </p>
+      )}
       <div className="divide-y divide-border">
         {LIVE.map((k) => (
           <Toggle

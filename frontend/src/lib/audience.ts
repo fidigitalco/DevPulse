@@ -18,6 +18,7 @@ export const PRO_FEATURES: ProFeature[] = [
   'crashes',
   'logs',
   'push',
+  'live_alerts',
 ]
 
 /** Name and description of each Pro module. */
@@ -36,6 +37,7 @@ export const MODULE_TEXT: Record<ProFeature, { name: MessageKey; desc: MessageKe
   crashes: { name: 'pro.module.crashes', desc: 'pro.desc.crashes' },
   logs: { name: 'pro.module.logs', desc: 'pro.desc.logs' },
   push: { name: 'pro.module.push', desc: 'pro.desc.push' },
+  live_alerts: { name: 'set.liveNotif', desc: 'set.liveNotifDesc' },
 }
 
 export function useHasFeature(feature: ProFeature): boolean | undefined {

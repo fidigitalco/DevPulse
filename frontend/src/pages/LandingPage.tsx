@@ -192,6 +192,9 @@ export default function LandingPage() {
                 </Link>
               </div>
               <p className="mt-3 text-xs text-subtle">{c.hero.note}</p>
+              <p className="mx-auto mt-3 inline-flex max-w-full rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-xs text-fg">
+                {c.hero.plan}
+              </p>
             </div>
             <div className="mx-auto mt-12 max-w-5xl">
               <ProductPreview copy={c.preview} />

@@ -8,7 +8,7 @@ import tr from './tr'
 
 export interface LandingContent {
   nav: { features: string; how: string; pricing: string; faq: string; guide: string; signIn: string; start: string; dashboard: string }
-  hero: { eyebrow: string; title: string; titleAccent: string; body: string; primary: string; secondary: string; note: string }
+  hero: { eyebrow: string; title: string; titleAccent: string; body: string; primary: string; secondary: string; note: string; plan: string }
   preview: { gross: string; net: string; mrr: string; ads: string; chart: string; sources: string; demo: string }
   sourcesTitle: string
   features: { title: string; desc: string; items: { title: string; body: string }[] }
@@ -36,6 +36,7 @@ const en: LandingContent = {
     primary: 'Start free',
     secondary: 'Sign in',
     note: 'Starts with demo data, so you can explore before connecting anything.',
+    plan: 'Free: 2 apps and the last 30 days. Pro: every app, the full history and live notifications.',
   },
   preview: { gross: 'Gross revenue', net: 'Net revenue', mrr: 'MRR', ads: 'Ad earnings', chart: 'Revenue, last 30 days', sources: 'By source', demo: 'Demo data' },
   sourcesTitle: 'Reads from the platforms you already use',
@@ -49,7 +50,7 @@ const en: LandingContent = {
       { title: 'Ad revenue', body: 'AdMob, AppLovin MAX and Unity LevelPlay earnings, impressions and eCPM, with money that two of them report counted once.' },
       { title: 'Store reviews', body: 'App Store and Google Play reviews in one list. Filter by rating, find the unanswered ones and reply from DevPulse.' },
       { title: 'A report in Telegram, Slack or Discord', body: 'Yesterday in one message every morning, and an alert when revenue changes sharply or a sync fails.' },
-      { title: 'Insights in plain language', body: '“Cancellations rose 18%”, “Vyntro’s eCPM is falling”. DevPulse compares every period with the one before and tells you what matters.' },
+      { title: 'Insights in plain language', body: 'DevPulse tells you what changed: “Cancellations rose 18%”, “Ad earnings per 1,000 impressions are falling”. Every period is compared with the one before.' },
       { title: 'Your users, not just your sales', body: 'A small SDK shows who uses your apps, where they came from, who pays and who is on a trial.' },
       { title: 'Crashes, logs, feedback, push', body: 'Grouped crashes, searchable logs, in-app feedback and push notifications to any segment, in the same place.' },
     ],
@@ -85,7 +86,7 @@ const en: LandingContent = {
     pro: {
       name: 'Pro',
       tagline: 'Money plus the people behind it',
-      items: ['Unlimited apps and full history', 'Ad spend, ROAS and what is left after ads', 'Revenue, Subscriptions, Advertising', 'Store reviews with replies', 'Telegram, Slack and Discord reports', 'Insights, e-mail alerts and weekly digest', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications'],
+      items: ['Unlimited apps and full history', 'Ad spend, ROAS and what is left after ads', 'Revenue, Subscriptions, Advertising', 'Store reviews with replies', 'Telegram, Slack and Discord reports', 'Insights, e-mail alerts and weekly digest', 'Users, Premium users, Sources', 'Crashes, Logs, Feedback', 'Push notifications', 'Live notifications with sound: new users, payments, deleted accounts'],
       cta: 'Try it with demo data',
       badge: 'Most popular',
     },
@@ -115,6 +116,7 @@ const az: LandingContent = {
     primary: 'Pulsuz başla',
     secondary: 'Daxil ol',
     note: 'Demo məlumatlarla açılır: heç nə qoşmadan əvvəl hər şeyə baxa bilərsən.',
+    plan: 'Pulsuz: 2 tətbiq və son 30 gün. Pro: bütün tətbiqlər, bütün tarixçə və canlı bildirişlər.',
   },
   preview: { gross: 'Ümumi gəlir', net: 'Xalis gəlir', mrr: 'MRR', ads: 'Reklam gəliri', chart: 'Gəlir, son 30 gün', sources: 'Mənbəyə görə', demo: 'Demo məlumatlar' },
   sourcesTitle: 'Artıq istifadə etdiyin platformalardan oxuyur',
@@ -128,7 +130,7 @@ const az: LandingContent = {
       { title: 'Reklam gəliri', body: 'AdMob, AppLovin MAX və Unity LevelPlay qazancı, göstərişlər və eCPM. İkisinin bildirdiyi eyni pul bir dəfə sayılır.' },
       { title: 'Mağaza rəyləri', body: 'App Store və Google Play rəyləri bir siyahıda. Reytinqə görə süz, cavabsızları tap və birbaşa DevPulse-dan cavab yaz.' },
       { title: 'Telegram, Slack və ya Discord-da hesabat', body: 'Hər səhər dünənin nəticəsi bir mesajda. Gəlir kəskin dəyişəndə və ya sinxronizasiya alınmayanda xəbərdarlıq.' },
-      { title: 'Sadə dildə təhlillər', body: '"Ləğvetmələr 18% artıb", "Vyntro-nun eCPM-i düşür". DevPulse hər dövrü əvvəlki ilə müqayisə edir və vacib olanı deyir.' },
+      { title: 'Sadə dildə təhlillər', body: 'DevPulse nəyin dəyişdiyini sadə dillə deyir: «Ləğvetmələr 18% artıb», «Hər 1000 göstərişdən reklam gəliri azalır». Hər dövr əvvəlki ilə müqayisə olunur.' },
       { title: 'Təkcə satışlar yox, istifadəçilər də', body: 'Kiçik SDK tətbiqindən kimin istifadə etdiyini, haradan gəldiyini, kimin ödədiyini və kimin sınaq müddətində olduğunu göstərir.' },
       { title: 'Çökmələr, loqlar, rəylər, push', body: 'Qruplaşdırılmış çökmələr, axtarışlı loqlar, tətbiqdaxili rəylər və istənilən seqmentə push bildirişləri. Hamısı bir yerdə.' },
     ],
@@ -164,7 +166,7 @@ const az: LandingContent = {
     pro: {
       name: 'Pro',
       tagline: 'Pul və onun arxasındakı insanlar',
-      items: ['Limitsiz tətbiq və bütün tarixçə', 'Reklam xərci, ROAS və reklamdan sonra qalan məbləğ', 'Gəlir, Abunələr, Reklam', 'Mağaza rəyləri və onlara cavab', 'Telegram, Slack və Discord hesabatları', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loqlar, Rəylər', 'Push bildirişləri'],
+      items: ['Limitsiz tətbiq və bütün tarixçə', 'Reklam xərci, ROAS və reklamdan sonra qalan məbləğ', 'Gəlir, Abunələr, Reklam', 'Mağaza rəyləri və onlara cavab', 'Telegram, Slack və Discord hesabatları', 'Təhlillər, e-poçt xəbərdarlıqları və həftəlik xülasə', 'İstifadəçilər, Premium istifadəçilər, Mənbələr', 'Çökmələr, Loqlar, Rəylər', 'Push bildirişləri', 'Səsli canlı bildirişlər: yeni istifadəçi, ödəniş, silinən hesab'],
       cta: 'Demo məlumatlarla sına',
       badge: 'Ən populyar',
     },
