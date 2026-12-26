@@ -262,8 +262,11 @@ def check_anomalies(db: Session, ws: Workspace, today: date | None = None) -> in
         return 0  # never alert on demo data
     week = today.isocalendar()
     sent = 0
+    owner = _owner(db, ws.id)
+    rises = bool(((owner.notification_prefs if owner else None) or {}).get("metric_changes", True))
     for ins in RuleBasedInsightProvider().generate(ctx):
-        if ins.severity != "negative":
+        positive = ins.severity == "positive"
+        if not (ins.severity == "negative" or (positive and rises)):
             continue
         key = f"{ins.id}:{week.year}-W{week.week:02d}"
         link = f"/?alert={key}"
@@ -287,6 +290,12 @@ def check_anomalies(db: Session, ws: Workspace, today: date | None = None) -> in
                 created_at=datetime.now(),
             )
         )
+        if positive:  # good news: in the app and in the channels, without the alert wording
+            from app.services.channels import send_alert_text
+
+            send_alert_text(db, ws.id, f"📈 {ins.title}\n{ins.body}")
+            sent += 1
+            continue
         _alert_channels(db, ws.id, "anomaly_subject", "anomaly_body", title=ins.title, body=ins.body)
         _send_to_owner(
             db, ws.id, "revenue_anomalies", "anomaly_subject", "anomaly_body", title=ins.title, body=ins.body

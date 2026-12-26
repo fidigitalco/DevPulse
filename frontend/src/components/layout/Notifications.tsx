@@ -1,5 +1,6 @@
 import { clsx } from 'clsx'
-import { Bell, CheckCheck, Lightbulb, RefreshCw, Info } from 'lucide-react'
+import { Bell, CheckCheck, CreditCard, Crown, Lightbulb, RefreshCw, Info, UserMinus, UserPlus } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Popover } from '@/components/ui/Popover'
 import { Skeleton } from '@/components/ui/States'
@@ -8,20 +9,54 @@ import { useWorkspace } from '@/context/WorkspaceContext'
 import { useApi } from '@/hooks/useApi'
 import { useT } from '@/i18n/I18nProvider'
 import { useNotificationText } from '@/i18n/labels'
+import { playChime, showDesktop } from '@/lib/alerts'
 import { api } from '@/lib/api'
 import { timeAgo } from '@/lib/format'
 import type { AppNotification } from '@/lib/types'
 
 const ICONS = { sync: RefreshCw, insight: Lightbulb, system: Info } as const
+const ACTIVITY_ICONS: Record<string, typeof Info> = {
+  activity_new_user: UserPlus,
+  activity_deleted_user: UserMinus,
+  activity_new_premium: Crown,
+  activity_payment: CreditCard,
+}
+const POLL_MS = 30_000
 
 export function Notifications() {
-  const { dataVersion } = useWorkspace()
+  const { dataVersion, settings } = useWorkspace()
   const { data, error, loading, reload } = useApi(api.notifications, [dataVersion])
   const navigate = useNavigate()
   const toast = useToast()
   const unread = data?.filter((n) => !n.read_at).length ?? 0
   const { t } = useT()
   const textOf = useNotificationText()
+  const soundOn = settings?.user.notification_prefs.sound ?? true
+
+  // New activity arrives while the page is open: check every 30 seconds.
+  useEffect(() => {
+    const id = window.setInterval(reload, POLL_MS)
+    return () => window.clearInterval(id)
+  }, [reload])
+
+  // Chime and show a desktop notification for notifications newer than the last ones seen.
+  const seen = useRef<string | null>(null)
+  useEffect(() => {
+    if (!data) return
+    const newest = data.reduce((m, n) => (n.created_at > m ? n.created_at : m), '')
+    if (seen.current === null) {
+      seen.current = newest // the first load is not news
+      return
+    }
+    const fresh = data.filter((n) => !n.read_at && n.created_at > (seen.current ?? ''))
+    seen.current = newest > seen.current ? newest : seen.current
+    if (!fresh.length) return
+    if (soundOn) playChime()
+    for (const n of fresh.slice(0, 3)) {
+      const text = textOf(n)
+      showDesktop(text.title, text.body, () => n.link && navigate(n.link))
+    }
+  }, [data, soundOn, textOf, navigate])
 
   const open = async (n: AppNotification, close: () => void) => {
     close()
@@ -85,7 +120,7 @@ export function Notifications() {
             ) : (
               <ul className="divide-y divide-border">
                 {data.map((n) => {
-                  const Icon = ICONS[n.kind as keyof typeof ICONS] ?? Info
+                  const Icon = ACTIVITY_ICONS[n.template ?? ''] ?? ICONS[n.kind as keyof typeof ICONS] ?? Info
                   const text = textOf(n)
                   return (
                     <li key={n.id}>

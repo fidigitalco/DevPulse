@@ -11,6 +11,11 @@ export interface NotificationPrefs {
   revenue_anomalies: boolean
   integration_errors: boolean
   product_updates: boolean
+  new_users: boolean
+  deleted_users: boolean
+  payments: boolean
+  metric_changes: boolean
+  sound: boolean
 }
 
 export interface User {

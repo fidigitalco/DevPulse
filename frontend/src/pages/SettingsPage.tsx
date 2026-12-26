@@ -33,6 +33,7 @@ import { useToast } from '@/context/ToastContext'
 import { useWorkspace } from '@/context/WorkspaceContext'
 import { useT } from '@/i18n/I18nProvider'
 import type { MessageKey } from '@/i18n/locales/en'
+import { desktopPermission, playChime, requestDesktop, type DesktopPermission } from '@/lib/alerts'
 import { api, ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { openTelegramSupport, TELEGRAM_SUPPORT_URL } from '@/lib/support'
@@ -377,6 +378,32 @@ function PreferencesTab({ settings }: { settings: SettingsPayload }) {
 }
 
 const NOTIF: (keyof NotificationPrefs)[] = ['weekly_digest', 'revenue_anomalies', 'integration_errors', 'product_updates']
+const LIVE: (keyof NotificationPrefs)[] = ['new_users', 'deleted_users', 'payments', 'metric_changes', 'sound']
+
+function DesktopAlerts() {
+  const { t } = useT()
+  const [perm, setPerm] = useState<DesktopPermission>(desktopPermission)
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium">{t('set.desktop')}</p>
+        <p className="mt-0.5 text-xs text-muted">
+          {perm === 'granted' ? t('set.desktopOn') : perm === 'denied' ? t('set.desktopBlocked') : perm === 'unsupported' ? t('set.desktopUnsupported') : t('set.desktopDesc')}
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Button size="sm" onClick={() => playChime()}>
+          {t('set.testSound')}
+        </Button>
+        {perm === 'default' && (
+          <Button size="sm" variant="primary" onClick={async () => setPerm(await requestDesktop())}>
+            {t('set.desktopEnable')}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 function NotificationsTab({ settings }: { settings: SettingsPayload }) {
   const { setUser } = useWorkspace()
@@ -400,6 +427,22 @@ function NotificationsTab({ settings }: { settings: SettingsPayload }) {
   const email = settings.features.email
 
   return (
+    <div className="space-y-4">
+    <Section title={t('set.liveNotif')} description={t('set.liveNotifDesc')}>
+      <div className="divide-y divide-border">
+        {LIVE.map((k) => (
+          <Toggle
+            key={k}
+            label={t(`set.n.${k}` as MessageKey)}
+            description={t(`set.n.${k}.desc` as MessageKey)}
+            checked={prefs[k] ?? true}
+            disabled={pending === k}
+            onChange={(v) => toggle(k, v)}
+          />
+        ))}
+        <DesktopAlerts />
+      </div>
+    </Section>
     <Section title={t('set.emailNotif')} description={t('set.emailNotifDesc')}>
       <div
         className={clsx(
@@ -446,6 +489,7 @@ function NotificationsTab({ settings }: { settings: SettingsPayload }) {
         ))}
       </div>
     </Section>
+    </div>
   )
 }
 

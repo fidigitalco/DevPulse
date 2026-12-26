@@ -109,6 +109,7 @@ def get_or_create_user(db: Session, app: Application, external_id: str, when: da
         )
     else:
         record_active_day(db, user, when)
+        user.created_now = True  # not a column: lets the caller announce a new sign-up once
     return user
 
 

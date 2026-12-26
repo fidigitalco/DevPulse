@@ -182,6 +182,19 @@ def send_alert(db: Session, workspace_id: int, subject: str, body: str) -> int:
     return sum(send_to(db, ch, text) for ch in rows)
 
 
+def send_alert_text(db: Session, workspace_id: int, text: str) -> int:
+    """A ready message to the workspace's alert channels (Pro)."""
+    ws = db.get(Workspace, workspace_id)
+    if ws is None or effective_plan(ws) != "pro":
+        return 0
+    rows = db.scalars(
+        select(MessageChannel).where(
+            MessageChannel.workspace_id == workspace_id, MessageChannel.alerts.is_(True)
+        )
+    ).all()
+    return sum(send_to(db, ch, text) for ch in rows)
+
+
 # --------------------------------------------------------------- daily report
 def _text(db: Session, ws: Workspace, key: str, **kw) -> str:
     from app.services.notify import _t

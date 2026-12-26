@@ -17,6 +17,7 @@ from sqlalchemy import delete, select
 from app.api.deps import DB
 from app.api.links import attribute_from_click, ip_fingerprint
 from app.models import AppEvent, Application, AppUser, Feedback, LogEntry, PushDevice
+from app.services import activity
 from app.services.audience import (
     DELETE_REASONS,
     as_local_naive,
@@ -160,12 +161,22 @@ class DeleteUserBody(BaseModel):
     deleted_by: Annotated[str, Field(max_length=160)] = ""
 
 
-def _user(db, app: Application, ctx: Context, when: datetime) -> AppUser | None:
+def _announce_signup(db, app: Application, user: AppUser) -> None:
+    """A user created by this request who signed up recently is a new sign-up."""
+    if getattr(user, "created_now", False):
+        user.created_now = False
+        if activity.is_recent_signup(user.first_seen_at, datetime.now()):
+            activity.note(db, app.workspace_id, "new_user", app=app)
+
+
+def _user(db, app: Application, ctx: Context, when: datetime, announce: bool = True) -> AppUser | None:
     if not ctx.user_id:
         return None
     user = get_or_create_user(db, app, ctx.user_id, when)
     if user.deleted_at is not None:
         return None  # a deleted account stays deleted; its data is not reattached
+    if announce:
+        _announce_signup(db, app, user)
     if ctx.platform:
         user.platform = norm_platform(ctx.platform)
     if ctx.app_version:
@@ -180,11 +191,14 @@ def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUse
     # local_naive also keeps a time sent from the future at now.
     first_seen = local_naive(body.first_seen_at) if body.first_seen_at else None
     last_seen = local_naive(body.last_seen_at) if body.last_seen_at else now
-    user = _user(db, app, body, last_seen)
+    user = _user(db, app, body, last_seen, announce=False)
     if user is None:
         return None
     if first_seen is not None and first_seen < user.first_seen_at:
         user.first_seen_at = first_seen
+    created = getattr(user, "created_now", False)
+    was_premium = user.premium
+    _announce_signup(db, app, user)  # after first_seen_at: an existing account is not "new"
     if user.last_seen_at < user.first_seen_at:
         user.last_seen_at = user.first_seen_at
     for field in ("email", "name", "auth_provider", "language", "source", "campaign"):
@@ -203,6 +217,14 @@ def _identify(db, app: Application, body: IdentifyBody, now: datetime) -> AppUse
             user.ever_premium = True
         # An end date is in the future by nature: converted, never clamped to now.
         user.premium_until = as_local_naive(body.premium.until) if body.premium.until else None
+        # Paid Premium that started now; not an existing subscriber DevPulse hears of the first time.
+        if (
+            body.premium.active
+            and body.premium.source == "store"
+            and not was_premium
+            and (not created or activity.is_recent_signup(user.first_seen_at, now))
+        ):
+            activity.note(db, app.workspace_id, "new_premium", app=app)
     if body.blocked is not None:
         user.blocked = body.blocked
     if body.properties:
@@ -347,6 +369,8 @@ def delete_user(body: DeleteUserBody, app: IngestApp, db: DB) -> dict:
     user.delete_source = body.source
     user.delete_via = body.via
     user.deleted_by = body.deleted_by if body.source == "admin" else ""
+    if body.source != "merge":  # a merge is not a lost user
+        activity.note(db, app.workspace_id, "deleted_user", app=app)
     db.commit()
     return {"ok": True}
 

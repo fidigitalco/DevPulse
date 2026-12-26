@@ -29,6 +29,12 @@ class NotificationPrefs(BaseModel):
     revenue_anomalies: bool = True
     integration_errors: bool = True
     product_updates: bool = False
+    # Live activity (bell, browser notification, alert channels)
+    new_users: bool = True
+    deleted_users: bool = True
+    payments: bool = True
+    metric_changes: bool = True
+    sound: bool = True
 
 
 class UserOut(ORM):

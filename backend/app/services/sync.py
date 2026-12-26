@@ -47,6 +47,7 @@ from app.models import (
     SyncRun,
 )
 from app.security import CredentialDecryptError, decrypt_credentials, encrypt_credentials
+from app.services import activity
 from app.services.ingestion import IngestStats, ingest_revenue
 from app.services.store_names import better_name, fill_store_names
 
@@ -727,7 +728,15 @@ def _run_live_sync(db: Session, integration: Integration, http: httpx.Client | N
     try:
         creds = load_credentials(integration)
         result = adapter.fetch(creds, start, end, http, fx=Converter(db, "USD"))
+        # The first sync brings history, not news: payments are announced from the second one on.
+        announce = integration.last_synced_at is not None
+        before = (
+            activity.revenue_snapshot(db, integration.workspace_id, integration.provider) if announce else {}
+        )
         stats = write_result(db, integration, result)
+        if announce:
+            after = activity.revenue_snapshot(db, integration.workspace_id, integration.provider)
+            activity.announce_payments(db, integration.workspace_id, before, after)
         try:
             with db.begin_nested():
                 fill_store_names(db, integration.workspace_id, http)
