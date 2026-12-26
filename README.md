@@ -220,6 +220,22 @@ Français, Deutsch, Italiano, Polski, العربية (RTL), فارسی (RTL), �
 - The API keeps English text but also returns translation keys and raw values (`Insight.i18n`,
   `Notification.template` / `params`), so generated insights and notifications are translated in the browser.
 
+## iOS app
+
+`frontend/ios` is a Capacitor shell that opens the hosted DevPulse (`server.url` in
+`frontend/capacitor.config.ts`; set `DEVPULSE_APP_URL` to use another server). The icon and launch
+screen are drawn by `frontend/resources/icon.swift` (`swift icon.swift icon.png`,
+`swift icon.swift splash.png splash`).
+
+```bash
+cd frontend
+npm run ios:sync   # after changing the config or the icon
+npm run ios:open   # Xcode: pick your iPhone and Run (team 487J3W7W6Q)
+```
+
+The notification sound plays while the app is open. Background alerts on the phone come from the
+Telegram channel (Settings → Notifications); native push needs an APNs key and is not wired yet.
+
 ## Project layout
 
 ```
