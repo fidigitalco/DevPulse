@@ -14,8 +14,8 @@ const config: CapacitorConfig = {
     cleartext: false,
   },
   ios: {
-    // The page pads itself for the notch and home bar (env(safe-area-inset-*)).
-    contentInset: 'never',
+    // iOS keeps the page below the notch and above the home bar.
+    contentInset: 'automatic',
     backgroundColor: '#0b0c0e',
   },
 }
