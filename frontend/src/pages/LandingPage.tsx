@@ -134,7 +134,7 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-bg text-fg">
-      <header className="sticky top-0 z-30 border-b border-border bg-bg/85 backdrop-blur">
+      <header className="sticky top-0 z-30 border-b border-border bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
           <Link to="/" aria-label="DevPulse">
             <Logo />

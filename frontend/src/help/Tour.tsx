@@ -110,7 +110,11 @@ export function Tour({ steps, ui, onClose }: { steps: TourStep[]; ui: HelpUi; on
   const vw = window.innerWidth
   const vh = window.innerHeight
   let pos: { left: number; top: number }
-  if (!rect) {
+  if (vw < 640) {
+    // Phones: the card sits at the bottom, clear of the home bar; the ring still marks the target.
+    const underTarget = rect && rect.bottom > vh - cardSize.h - 56
+    pos = { left: (vw - cardSize.w) / 2, top: underTarget ? EDGE + 44 : vh - cardSize.h - 40 }
+  } else if (!rect) {
     pos = { left: (vw - cardSize.w) / 2, top: (vh - cardSize.h) / 2 }
   } else if (rect.right + GAP + cardSize.w <= vw - EDGE) {
     pos = { left: rect.right + GAP, top: clamp(rect.top, EDGE, vh - cardSize.h - EDGE) }
@@ -145,18 +149,18 @@ export function Tour({ steps, ui, onClose }: { steps: TourStep[]; ui: HelpUi; on
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={bodyId}
-        className="absolute w-[min(340px,calc(100vw-24px))] animate-fade-in rounded-lg border border-border-strong bg-surface p-4 shadow-2xl shadow-black/40"
+        className="absolute w-[min(300px,calc(100vw-32px))] animate-fade-in rounded-lg border border-border-strong bg-surface p-3 shadow-2xl shadow-black/40 sm:w-[min(340px,calc(100vw-24px))] sm:p-4"
         style={{ left: pos.left, top: pos.top }}
       >
         <div className="flex items-start justify-between gap-3">
-          <h2 id={titleId} className="text-[14px] font-semibold text-fg">
+          <h2 id={titleId} className="text-[13px] font-semibold text-fg sm:text-[14px]">
             {step.title}
           </h2>
           <IconButton label={ui.tourSkip} onClick={onClose} className="-me-2 -mt-1.5 h-7 w-7">
             <X className="h-3.5 w-3.5" aria-hidden />
           </IconButton>
         </div>
-        <p id={bodyId} className="mt-1.5 text-[13px] leading-relaxed text-muted">
+        <p id={bodyId} className="mt-1 text-xs leading-relaxed text-muted sm:mt-1.5 sm:text-[13px]">
           {step.body}
         </p>
         <div className="mt-4 flex items-center justify-between gap-2">

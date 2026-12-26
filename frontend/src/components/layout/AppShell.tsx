@@ -21,6 +21,15 @@ export function AppShell() {
   const userId = state.status === 'signed-in' ? state.session.user.id : 0
 
   useEffect(() => setDrawer(false), [location.pathname])
+  // While the menu is open the page behind it does not scroll.
+  useEffect(() => {
+    if (!drawer) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [drawer])
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [location.pathname])
@@ -38,8 +47,8 @@ export function AppShell() {
         {drawer && (
           <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={t('nav.navigation')}>
             <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} aria-hidden />
-            <aside className="absolute inset-y-0 start-0 w-64 animate-fade-in border-e border-border bg-bg">
-              <IconButton label={t('nav.close')} onClick={() => setDrawer(false)} className="absolute end-2 top-3">
+            <aside className="absolute inset-y-0 start-0 flex w-[min(15rem,78vw)] animate-fade-in flex-col overscroll-contain border-e border-border bg-bg pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+              <IconButton label={t('nav.close')} onClick={() => setDrawer(false)} className="absolute end-2 top-[calc(env(safe-area-inset-top)+0.75rem)]">
                 <X className="h-4 w-4" />
               </IconButton>
               <SidebarContent onNavigate={() => setDrawer(false)} />
@@ -48,7 +57,7 @@ export function AppShell() {
         )}
 
         <div className="flex min-w-0 flex-1 flex-col lg:ps-56">
-          <header className="sticky top-0 z-20 flex h-12 items-center justify-between border-b border-border bg-bg/85 px-3 backdrop-blur lg:hidden">
+          <header className="sticky top-0 z-20 box-content flex h-12 items-center justify-between border-b border-border bg-bg/85 px-3 pt-[env(safe-area-inset-top)] backdrop-blur lg:hidden">
             <div className="flex items-center gap-2">
               <IconButton label={t('nav.open')} onClick={() => setDrawer(true)} data-tour="nav.menu">
                 <Menu className="h-4 w-4" />
@@ -58,7 +67,7 @@ export function AppShell() {
             {/* One bell at a time: the header's on desktop, this one on small screens (one fetch). */}
             {!desktop && <Notifications />}
           </header>
-          <main id="main" className="mx-auto w-full max-w-[1440px] flex-1 px-4 pb-12 pt-5 sm:px-6 lg:px-8 lg:pt-6">
+          <main id="main" className="mx-auto w-full min-w-0 max-w-[1440px] flex-1 px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pt-6">
             <ApiOfflineBanner />
             <Outlet />
           <RealDataMoment />

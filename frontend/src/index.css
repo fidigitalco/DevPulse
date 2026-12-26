@@ -73,6 +73,19 @@
   body {
     @apply min-h-screen text-sm;
   }
+  /* Phones: the page never moves sideways; wide tables scroll inside their own box. */
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+  @supports (overflow: clip) {
+    html,
+    body {
+      overflow-x: clip;
+    }
+  }
   ::selection {
     @apply bg-accent/25;
   }

@@ -136,11 +136,11 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useT()
   const feedbackNew = useFeedbackBadge(!!settings?.plan?.features.includes('feedback'))
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center px-4">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      <div className="flex h-14 shrink-0 items-center px-4">
         <Logo />
       </div>
-      <nav aria-label={t('nav.main')} className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-2.5 py-2">
+      <nav aria-label={t('nav.main')} className="scrollbar-thin min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-2.5 py-2">
         {NAV.map((group) => (
           <div key={group.title} data-tour={group.title}>
             <div className="mb-1 px-2 text-2xs font-medium uppercase tracking-wider text-subtle">{t(group.title)}</div>
@@ -185,7 +185,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         ))}
       </nav>
-      <div className="border-t border-border p-3">
+      <div className="shrink-0 border-t border-border p-3">
         {demoMode && (
           <div className="mb-3 rounded-md border border-warn/25 bg-warn/5 px-2.5 py-2 text-2xs leading-relaxed text-muted">
             <span className="font-medium text-warn">{t('demo.sidebarTitle')}</span> {t('demo.sidebarBody')}
