@@ -47,18 +47,3 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 }
-
-/// Keeps the web page inside the safe area: below the notch and status bar, above the home bar.
-/// The strips outside it take the app's background colour, so the page never sits under them.
-class MainViewController: CAPBridgeViewController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 11 / 255, green: 12 / 255, blue: 14 / 255, alpha: 1)
-        webView?.scrollView.contentInsetAdjustmentBehavior = .never
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        webView?.frame = view.bounds.inset(by: view.safeAreaInsets)
-    }
-}
